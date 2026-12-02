@@ -31,9 +31,17 @@ function visPatch(sh) {
       #endif
       vwp = modelMatrix * vwp; vVisW = vwp.xz; }`);
   sh.fragmentShader = 'varying vec2 vVisW;\nuniform sampler2D uVis;\nuniform vec2 uVisSize;\nuniform float uVisMem;\n' +
-    sh.fragmentShader.replace('#include <opaque_fragment>', `#include <opaque_fragment>
-    { vec2 vm = texture2D( uVis, vVisW / uVisSize ).rg;
-      gl_FragColor.rgb *= max( vm.r, vm.g * uVisMem ); }`);
+    sh.fragmentShader
+      // nicht sichtbar: Lichtberechnung (Lampen, Schatten) komplett überspringen
+      .replace('#include <lights_lambert_fragment>', `vec2 vm = texture2D( uVis, vVisW / uVisSize ).rg;
+    if ( vm.r < 0.004 ) {
+      gl_FragColor = linearToOutputTexel( vec4( diffuseColor.rgb * vm.g * uVisMem * 0.55, 1.0 ) );
+      return;
+    }
+    #include <lights_lambert_fragment>`)
+      .replace('#include <opaque_fragment>', `#include <opaque_fragment>
+    { vec2 vm2 = texture2D( uVis, vVisW / uVisSize ).rg;
+      gl_FragColor.rgb *= max( vm2.r, vm2.g * uVisMem ); }`);
 }
 function visMat(m) { m.onBeforeCompile = visPatch; m.customProgramCacheKey = () => 'vis'; return m; }
 function matL(hex) { return MATS['l' + hex] || (MATS['l' + hex] = visMat(new THREE.MeshLambertMaterial({ color: hex }))); }
@@ -243,40 +251,51 @@ const PROP_BUILD = {
 /* ---------- Figuren ---------- */
 const GEO = {}, GHOST_MATS = {};
 const gBox = (x, y, z) => { const k = x + ',' + y + ',' + z; return GEO[k] || (GEO[k] = new THREE.BoxGeometry(x, y, z)); };
+let HUMAN_MAT = null, EYE_MAT = null;
+const HGEO = {};
+// baut ein Teil einmal und verwendet es für gleich aussehende Figuren wieder
+function hPart(key, fn) { return HGEO[key] || (HGEO[key] = fn(new GB()).build()); }
 function makeHuman(o) {
+  HUMAN_MAT = HUMAN_MAT || visMat(new THREE.MeshLambertMaterial({ vertexColors: true }));
+  EYE_MAT = EYE_MAT || visMat(new THREE.MeshBasicMaterial({ vertexColors: true }));
   const root = new THREE.Group(), body = new THREE.Group();
   root.add(body);
   body.scale.setScalar(o.scale || 1);
-  const w = o.wide || 1;
-  const mk = (geo, mat, x, y, z, parent) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = !!o.shadow; parent.add(m); return m; };
+  const w = o.wide || 1, meshes = [];
+  const mk = (geo, parent, mat = HUMAN_MAT) => { const m = new THREE.Mesh(geo, mat); m.castShadow = !!o.shadow; parent.add(m); meshes.push(m); return m; };
   const pivot = (x, y, z) => { const p = new THREE.Group(); p.position.set(x, y, z); body.add(p); return p; };
+  // Rumpf + Kopf + Haare + Rucksack = ein Teil
+  mk(hPart(['t', o.shirt, o.skin, o.hair, o.pack, w].join(), g => {
+    g.box(0, 1.12, 0, 0.5 * w, 0.62, 0.3, o.shirt).box(0, 1.62, 0, 0.3, 0.32, 0.3, o.skin);
+    if (o.hair) g.box(0, 1.79, -0.01, 0.32, 0.1, 0.32, o.hair);
+    if (o.pack) g.box(0, 1.15, -0.22, 0.4, 0.45, 0.16, o.pack);
+    return g;
+  }), body);
+  if (o.eyes) { const e = mk(hPart('e' + o.eyes, g => g.box(-0.07, 1.65, 0.155, 0.05, 0.04, 0.02, o.eyes).box(0.07, 1.65, 0.155, 0.05, 0.04, 0.02, o.eyes)), body, EYE_MAT); e.castShadow = false; e.userData.noGhost = true; }
+  const legGeo = hPart(['l', o.pants, w].join(), g => g.box(0, -0.4, 0, 0.19 * w, 0.8, 0.22, o.pants).box(0, -0.78, 0.04, 0.2 * w, 0.08, 0.3, '#1d1f22'));
   const legL = pivot(-0.12 * w, 0.82, 0), legR = pivot(0.12 * w, 0.82, 0);
-  for (const lg of [legL, legR]) { mk(gBox(0.19 * w, 0.8, 0.22), matL(o.pants), 0, -0.4, 0, lg); mk(gBox(0.2 * w, 0.08, 0.3), matL('#1d1f22'), 0, -0.78, 0.04, lg); }
-  mk(gBox(0.5 * w, 0.62, 0.3), matL(o.shirt), 0, 1.12, 0, body);
-  const head = new THREE.Group(); head.position.set(0, 1.62, 0); body.add(head);
-  mk(gBox(0.3, 0.32, 0.3), matL(o.skin), 0, 0, 0, head);
-  if (o.hair) mk(gBox(0.32, 0.1, 0.32), matL(o.hair), 0, 0.17, -0.01, head);
-  if (o.eyes) for (const sx of [-0.07, 0.07]) { const e = new THREE.Mesh(gBox(0.05, 0.04, 0.02), matB(o.eyes)); e.position.set(sx, 0.03, 0.155); head.add(e); }
+  mk(legGeo, legL); mk(legGeo, legR);
   const armL = pivot(-0.33 * w, 1.38, 0), armR = pivot(0.33 * w, 1.38, 0);
-  for (const a of [armL, armR]) { mk(gBox(0.15, 0.32, 0.17), matL(o.shirt), 0, -0.14, 0, a); mk(gBox(0.13, 0.3, 0.14), matL(o.skin), 0, -0.43, 0, a); }
-  if (o.pack) mk(gBox(0.4, 0.45, 0.16), matL(o.pack), 0, 1.15, -0.22, body);
-  let gun = null;
-  if (o.gun) { gun = mk(gBox(0.07, 0.3, 0.12), matL('#1a1b1e'), 0, -0.66, 0.04, armR); mk(gBox(0.06, 0.08, 0.13), matL('#2a2b2e'), 0, -0.56, -0.07, armR); }
-  // Silhouette: zuerst gezeichnet (renderOrder 1), nur wo eine Wand o. Ä. davor ist (GreaterDepth);
+  const arm = gun => hPart(['a', o.shirt, o.skin, gun].join(), g => {
+    g.box(0, -0.14, 0, 0.15, 0.32, 0.17, o.shirt).box(0, -0.43, 0, 0.13, 0.3, 0.14, o.skin);
+    if (gun) g.box(0, -0.66, 0.04, 0.07, 0.3, 0.12, '#1a1b1e').box(0, -0.56, -0.07, 0.06, 0.08, 0.13, '#2a2b2e');
+    return g;
+  });
+  mk(arm(false), armL); mk(arm(!!o.gun), armR);
+  // Umriss: zuerst gezeichnet (renderOrder 1), nur wo eine Wand o. Ä. davor ist (GreaterDepth);
   // danach die Figur selbst (renderOrder 2). So sieht man verdeckte Figuren als Umriss.
   const ghosts = [];
   if (o.ghost) {
     const gm = GHOST_MATS[o.ghost] || (GHOST_MATS[o.ghost] = new THREE.MeshBasicMaterial({ color: o.ghost, depthFunc: THREE.GreaterDepth, depthWrite: false }));
-    const meshes = [];
-    root.traverse(c => { if (c.isMesh) meshes.push(c); });
     for (const c of meshes) {
       c.renderOrder = 2;
+      if (c.userData.noGhost) continue;
       const g = new THREE.Mesh(c.geometry, gm);
-      g.position.copy(c.position); g.renderOrder = 1;
+      g.renderOrder = 1;
       c.parent.add(g); ghosts.push(g);
     }
   }
-  return { root, body, legL, legR, armL, armR, head, gun, ghosts, phase: Math.random() * 10, bar: null };
+  return { root, body, legL, legR, armL, armR, ghosts, phase: Math.random() * 10, bar: null };
 }
 const Z_SKIN = ['#8fa37a', '#9aa889', '#7d8f6c', '#a3a58a', '#8c9b84'];
 const Z_SHIRT = ['#6b4b3e', '#3e5468', '#5a5a5a', '#7a3b3b', '#4f6a4a', '#8a7a5a', '#2f3b52', '#9a9a8a', '#5e4a6e'];
@@ -339,7 +358,7 @@ function r3Init(canvas) {
   R3.glow = new THREE.PointLight('#ffdcb0', 1.6, 5.5, 1.6); scene.add(R3.glow);
   R3.muzzle = new THREE.PointLight('#ffb35a', 0, 9, 1.5); scene.add(R3.muzzle);
   R3.exitLight = new THREE.PointLight('#ff3020', 0, 7, 1.4); scene.add(R3.exitLight);
-  for (let i = 0; i < 6; i++) { const l = new THREE.PointLight('#ffe6bf', 0, 9, 1.5); scene.add(l); R3.lamps.push(l); }
+  for (let i = 0; i < 4; i++) { const l = new THREE.PointLight('#ffe6bf', 0, 9, 1.5); scene.add(l); R3.lamps.push(l); }
   // Effekte
   const trMat = () => new THREE.MeshBasicMaterial({ color: '#ffcf70', transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending });
   for (let i = 0; i < 10; i++) { const m = new THREE.Mesh(gBox(1, 1, 1), trMat()); m.visible = false; scene.add(m); R3.tracers.push({ m, t: 0 }); }
@@ -358,18 +377,35 @@ function r3Init(canvas) {
   r3ApplyQuality();
   r3Resize();
 }
+// Auflösung passt sich automatisch an: wird es ruckelig, rendert das Spiel mit weniger Pixeln
+const DYN = { pr: 1, max: 1, min: 0.75, acc: 0, n: 0, t: 0, cool: 0 };
 function r3ApplyQuality() {
-  const hi = R3.quality === 'high';
-  R3.renderer.setPixelRatio(hi ? Math.min(window.devicePixelRatio || 1, 2) : 1);
+  const hi = R3.quality === 'high', dpr = window.devicePixelRatio || 1;
+  DYN.max = hi ? Math.min(dpr, 1.5) : 1;
+  DYN.min = hi ? 0.85 : 0.7;
+  DYN.pr = hi ? Math.min(dpr, 1.25) : 0.85;
   R3.flash.shadow.mapSize.set(hi ? 1024 : 512, hi ? 1024 : 512);
   if (R3.flash.shadow.map) { R3.flash.shadow.map.dispose(); R3.flash.shadow.map = null; }
   r3Resize();
 }
 function r3Resize() {
   const w = window.innerWidth, h = window.innerHeight;
+  R3.renderer.setPixelRatio(DYN.pr);
   R3.renderer.setSize(w, h);
   R3.camera.aspect = w / h; R3.camera.updateProjectionMatrix();
   R3.dist = 17 * Math.max(1, Math.pow(1.35 / (w / h), 0.8));
+}
+// rawDt: echte Zeit seit dem letzten Bild (ungekappt)
+function r3AdaptResolution(rawDt) {
+  if (rawDt > 0.25) return;                 // Tab war im Hintergrund o. Ä.
+  DYN.acc += rawDt; DYN.n++; DYN.t += rawDt; DYN.cool -= rawDt;
+  if (DYN.t < 1.5) return;
+  const avg = DYN.acc / DYN.n;
+  DYN.acc = 0; DYN.n = 0; DYN.t = 0;
+  let pr = DYN.pr;
+  if (avg > 1 / 50) pr = Math.max(DYN.min, pr - 0.15);                       // unter ~50 FPS: runter
+  else if (avg < 1 / 58 && DYN.cool <= 0) { pr = Math.min(DYN.max, pr + 0.1); DYN.cool = 6; }   // stabil 60: vorsichtig hoch
+  if (Math.abs(pr - DYN.pr) > 0.01) { DYN.pr = pr; r3Resize(); }
 }
 
 /* ---------- Level aufbauen ---------- */
@@ -389,17 +425,7 @@ function r3BuildLevel(L) {
   R3.scene.add(grp);
   const { W, H, grid, room } = L;
   const PR = makeRng(L.seed ^ 0x5bd1e995);
-  // Sichtmaske: 4 Pixel pro Meter
-  const VS = 4;
-  if (!R3.vis || R3.vis.W !== W || R3.vis.H !== H) {
-    const c = document.createElement('canvas'); c.width = W * VS; c.height = H * VS;
-    const tex = new THREE.CanvasTexture(c);
-    tex.minFilter = THREE.LinearFilter; tex.magFilter = THREE.LinearFilter; tex.generateMipmaps = false;
-    tex.colorSpace = THREE.NoColorSpace; tex.flipY = false;
-    R3.vis = { c, x: c.getContext('2d'), tex, W, H, S: VS, mem: null };
-  }
-  VIS_U.uVis.value = R3.vis.tex; VIS_U.uVisSize.value.set(W, H);
-  R3.vis.memDirty = true;
+  buildVis(W, H);
 
   // Boden
   const fg = new GB();
@@ -588,32 +614,62 @@ function r3Project(x, y, h) {
   return { x: (_v3.x + 1) / 2 * window.innerWidth, y: (1 - _v3.y) / 2 * window.innerHeight, on: _v3.z < 1 };
 }
 
-/* ---------- Sichtmaske zeichnen ---------- */
-function drawVis() {
-  const V = R3.vis, x = V.x, S = V.S, v = G.view, L = G.L;
-  if (!v) return;
-  // Rot = jetzt sichtbar, Grün = schon erkundet
-  x.globalCompositeOperation = 'source-over';
-  x.fillStyle = '#000'; x.fillRect(0, 0, V.c.width, V.c.height);
-  x.fillStyle = '#00ff00';
-  const seen = G.seen;
-  for (let yy = 0; yy < L.H; yy++) {
-    let run = -1;
-    for (let xx = 0; xx <= L.W; xx++) {
-      const on = xx < L.W && seen[yy * L.W + xx];
-      if (on && run < 0) run = xx;
-      if (!on && run >= 0) { x.fillRect(run * S, yy * S, (xx - run) * S, S); run = -1; }
-    }
+/* ---------- Sichtmaske: wird direkt auf der Grafikkarte in eine kleine Textur gezeichnet ----------
+   Rot = jetzt sichtbar (Sichtkegel + Nahbereich), Grün = schon erkundet */
+const VIS_VS = 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4( position, 1.0 ); }';
+function buildVis(W, H) {
+  if (R3.vis) { R3.vis.rt.dispose(); R3.vis.seenTex.dispose(); }
+  const S = 4;
+  const rt = new THREE.WebGLRenderTarget(W * S, H * S, { depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
+  const scene = new THREE.Scene(); scene.background = new THREE.Color(0, 0, 0);
+  const cam = new THREE.OrthographicCamera(0, W, H, 0, -1, 1);
+  const seenData = new Uint8Array(W * H);
+  const seenTex = new THREE.DataTexture(seenData, W, H, THREE.RedFormat, THREE.UnsignedByteType);
+  seenTex.unpackAlignment = 1; seenTex.minFilter = seenTex.magFilter = THREE.LinearFilter; seenTex.needsUpdate = true;
+  const mem = new THREE.Mesh(new THREE.PlaneGeometry(W, H), new THREE.ShaderMaterial({
+    uniforms: { t: { value: seenTex } }, vertexShader: VIS_VS, depthTest: false, depthWrite: false,
+    fragmentShader: 'uniform sampler2D t; varying vec2 vUv; void main() { gl_FragColor = vec4( 0.0, texture2D( t, vUv ).r, 0.0, 1.0 ); }'
+  }));
+  mem.position.set(W / 2, H / 2, 0); mem.renderOrder = 0; mem.frustumCulled = false;
+  const redMat = new THREE.ShaderMaterial({ vertexShader: VIS_VS, fragmentShader: 'void main() { gl_FragColor = vec4( 1.0, 0.0, 0.0, 1.0 ); }', transparent: true, blending: THREE.AdditiveBlending, depthTest: false, depthWrite: false, side: THREE.DoubleSide });
+  const fan = n => {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array((n + 1) * 3), 3).setUsage(THREE.DynamicDrawUsage));
+    g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array((n + 1) * 2), 2));
+    const idx = []; for (let k = 1; k < n; k++) idx.push(0, k, k + 1);
+    g.setIndex(idx);
+    const m = new THREE.Mesh(g, redMat); m.frustumCulled = false; m.renderOrder = 1;
+    return m;
+  };
+  const cone = fan(VIEW_RAYS + 1), near = fan(NEAR_RAYS + 1);
+  scene.add(mem, cone, near);
+  R3.vis = { rt, scene, cam, seenData, seenTex, cone, near, W, H, seenT: 0 };
+  VIS_U.uVis.value = rt.texture; VIS_U.uVisSize.value.set(W, H);
+}
+function drawVis(dt) {
+  const V = R3.vis, v = G.view;
+  if (!V || !v) return;
+  // Erkundetes: kleine Textur, nur ein paar Mal pro Sekunde hochladen
+  V.seenT -= dt;
+  if (V.seenT <= 0) {
+    V.seenT = 0.25;
+    const s = G.seen, d = V.seenData;
+    for (let i = 0; i < d.length; i++) d[i] = s[i] ? 255 : 0;
+    V.seenTex.needsUpdate = true;
   }
-  x.globalCompositeOperation = 'lighter';
-  x.fillStyle = '#ff0000';
-  x.beginPath(); x.moveTo(v.x * S, v.y * S);
-  for (let k = 0; k < v.cone.length; k += 2) x.lineTo(v.cone[k] * S, v.cone[k + 1] * S);
-  x.closePath(); x.fill();
-  x.beginPath();
-  for (let k = 0; k < v.near.length; k += 2) k ? x.lineTo(v.near[k] * S, v.near[k + 1] * S) : x.moveTo(v.near[k] * S, v.near[k + 1] * S);
-  x.closePath(); x.fill();
-  V.tex.needsUpdate = true;
+  const setFan = (mesh, pts, closed) => {
+    const a = mesh.geometry.attributes.position, arr = a.array, n = pts.length / 2;
+    arr[0] = v.x; arr[1] = v.y; arr[2] = 0;
+    for (let k = 0; k < n; k++) { arr[(k + 1) * 3] = pts[k * 2]; arr[(k + 1) * 3 + 1] = pts[k * 2 + 1]; arr[(k + 1) * 3 + 2] = 0; }
+    if (closed) { arr[(n + 1) * 3] = pts[0]; arr[(n + 1) * 3 + 1] = pts[1]; arr[(n + 1) * 3 + 2] = 0; }
+    a.needsUpdate = true;
+  };
+  setFan(V.cone, v.cone, false);
+  setFan(V.near, v.near, true);
+  const r = R3.renderer;
+  r.setRenderTarget(V.rt);
+  r.render(V.scene, V.cam);
+  r.setRenderTarget(null);
 }
 
 /* ---------- Pro Bild ---------- */
@@ -670,7 +726,7 @@ function r3Frame(dt, mode) {
   R3.lampT -= dt;
   if (R3.lampT <= 0) {
     R3.lampT = 0.25;
-    const n = R3.quality === 'high' ? 6 : 3;
+    const n = R3.quality === 'high' ? 4 : 2;
     const near = R3.lampData.map(l => [l, (l.lx - p.x) ** 2 + (l.lz - p.y) ** 2]).filter(e => e[1] < 26 * 26).sort((a, b) => a[1] - b[1]).slice(0, n);
     R3.lamps.forEach((lt, i) => { lt.userData.l = near[i] ? near[i][0] : null; if (near[i]) { lt.position.set(near[i][0].lx, 2.2, near[i][0].lz); lt.color.set(near[i][0].color); } });
   }
@@ -703,7 +759,7 @@ function r3Frame(dt, mode) {
     let m = R3.zm.get(z.id);
     const d = Math.hypot(z.x - p.x, z.y - p.y);
     if (!m) { m = zombieModel(z); R3.zm.set(z.id, m); R3.scene.add(m.root); }
-    const vis = z.dead ? (z.everSeen && d < 30) : (d < VIEW_R + 1 && (d < NEAR_R || simCanSee(z.x, z.y)));
+    const vis = z.dead ? (z.everSeen && d < 20) : (d < VIEW_R + 1 && (d < NEAR_R || simCanSee(z.x, z.y)));
     m.root.visible = vis;
     if (!vis) { if (m.bar) m.bar.visible = false; continue; }
     m.root.position.set(z.x, 0, z.y);
@@ -792,6 +848,6 @@ function r3Frame(dt, mode) {
   });
   if (changed) { R3.walls.instanceMatrix.needsUpdate = true; updateLampFix(false); }
 
-  drawVis();
+  drawVis(dt);
   R3.renderer.render(R3.scene, R3.camera);
 }

@@ -137,8 +137,9 @@ function died() {
 
 let last = performance.now();
 function frame(now) {
-  const dt = Math.min(0.05, (now - last) / 1000);
+  const raw = (now - last) / 1000, dt = Math.min(0.05, raw);
   last = now;
+  if (M.mode === 'play') r3AdaptResolution(raw);
   const edges = inTakeEdges();
   if (edges.pause) pause(M.mode === 'play');
   if (M.mode === 'play') {
