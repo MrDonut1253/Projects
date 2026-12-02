@@ -1413,9 +1413,9 @@ function inTakeEdges() {
    · Dunkel: Taschenlampe mit Schatten, Deckenlampen, Notausgang
    · Sichtmaske: alles außerhalb des Sichtkegels ist schwarz,
      schon Erkundetes bleibt schwach sichtbar
-   · Wände vor der Figur werden abgesenkt (Cutaway)
+   · Von Wänden verdeckte Figuren erscheinen als Umriss
    ========================================================= */
-const WALL_H = 2.3, WALL_LOW = 0.3;
+const WALL_H = 2.3;
 const _m4 = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s3 = new THREE.Vector3(), _p3 = new THREE.Vector3(), _up = new THREE.Vector3(0, 1, 0);
 const R3 = {
   renderer: null, scene: null, camera: null, quality: 'high',
@@ -1649,7 +1649,7 @@ const PROP_BUILD = {
 };
 
 /* ---------- Figuren ---------- */
-const GEO = {};
+const GEO = {}, GHOST_MATS = {};
 const gBox = (x, y, z) => { const k = x + ',' + y + ',' + z; return GEO[k] || (GEO[k] = new THREE.BoxGeometry(x, y, z)); };
 function makeHuman(o) {
   const root = new THREE.Group(), body = new THREE.Group();
@@ -1670,7 +1670,21 @@ function makeHuman(o) {
   if (o.pack) mk(gBox(0.4, 0.45, 0.16), matL(o.pack), 0, 1.15, -0.22, body);
   let gun = null;
   if (o.gun) { gun = mk(gBox(0.07, 0.3, 0.12), matL('#1a1b1e'), 0, -0.66, 0.04, armR); mk(gBox(0.06, 0.08, 0.13), matL('#2a2b2e'), 0, -0.56, -0.07, armR); }
-  return { root, body, legL, legR, armL, armR, head, gun, phase: Math.random() * 10, bar: null };
+  // Silhouette: zuerst gezeichnet (renderOrder 1), nur wo eine Wand o. Ä. davor ist (GreaterDepth);
+  // danach die Figur selbst (renderOrder 2). So sieht man verdeckte Figuren als Umriss.
+  const ghosts = [];
+  if (o.ghost) {
+    const gm = GHOST_MATS[o.ghost] || (GHOST_MATS[o.ghost] = new THREE.MeshBasicMaterial({ color: o.ghost, depthFunc: THREE.GreaterDepth, depthWrite: false }));
+    const meshes = [];
+    root.traverse(c => { if (c.isMesh) meshes.push(c); });
+    for (const c of meshes) {
+      c.renderOrder = 2;
+      const g = new THREE.Mesh(c.geometry, gm);
+      g.position.copy(c.position); g.renderOrder = 1;
+      c.parent.add(g); ghosts.push(g);
+    }
+  }
+  return { root, body, legL, legR, armL, armR, head, gun, ghosts, phase: Math.random() * 10, bar: null };
 }
 const Z_SKIN = ['#8fa37a', '#9aa889', '#7d8f6c', '#a3a58a', '#8c9b84'];
 const Z_SHIRT = ['#6b4b3e', '#3e5468', '#5a5a5a', '#7a3b3b', '#4f6a4a', '#8a7a5a', '#2f3b52', '#9a9a8a', '#5e4a6e'];
@@ -1681,7 +1695,7 @@ function zombieModel(z) {
   if (z.type === 'brute') o = { skin: '#8a7f8f', shirt: '#4a3a3a', pants: '#2a2a2e', scale: 1.28, wide: 1.35, eyes: '#ff6a2a' };
   else if (z.type === 'runner') o = { skin: '#b0a58f', shirt: '#7a2a2a', pants: pk(Z_PANTS), scale: 0.95, wide: 0.85, eyes: '#ffdd44' };
   else o = { skin: pk(Z_SKIN), shirt: G.L.themeId === 'klinik' && Math.random() < 0.5 ? '#9fb3bf' : pk(Z_SHIRT), pants: pk(Z_PANTS), hair: Math.random() < 0.6 ? pk(['#2a221c', '#4a3a2a', '#777', '#1a1a1a']) : null, eyes: '#ff4a3a' };
-  o.shadow = true;
+  o.shadow = true; o.ghost = '#7a1c16';
   const m = makeHuman(o);
   m.armL.rotation.x = m.armR.rotation.x = -1.3;
   m.armL.rotation.z = 0.1; m.armR.rotation.z = -0.1;
@@ -1747,7 +1761,7 @@ function r3Init(canvas) {
   R3.decals = new THREE.InstancedMesh(dg, visMat(new THREE.MeshLambertMaterial({ color: '#5c0808', polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })), 260);
   R3.decals.count = 0; R3.decals.frustumCulled = false; scene.add(R3.decals);
   // Spieler
-  R3.player = makeHuman({ skin: '#e0b48a', shirt: '#4c5a3e', pants: '#2b2f36', hair: '#3a2a1e', pack: '#5a4a32', gun: true, shadow: false });
+  R3.player = makeHuman({ skin: '#e0b48a', shirt: '#4c5a3e', pants: '#2b2f36', hair: '#3a2a1e', pack: '#5a4a32', gun: true, shadow: false, ghost: '#d8c9a0' });
   scene.add(R3.player.root);
   r3ApplyQuality();
   r3Resize();
@@ -1837,7 +1851,7 @@ function r3BuildLevel(L) {
   const props = new THREE.Mesh(pg.build(), visMat(new THREE.MeshLambertMaterial({ vertexColors: true })));
   props.castShadow = true; props.receiveShadow = true; grp.add(props);
 
-  // Wände (Instanzen, damit sie sich einzeln absenken lassen)
+  // Wände (Instanzen)
   const wg = new GB();
   wg.box(0, 0.5, 0, 1, 1, 1, '#ffffff', 0, '#1d2026');
   wg.box(0, 0.06, 0, 1.02, 0.12, 1.02, '#55585e', 0, '#1d2026');   // Fußleiste
@@ -1854,7 +1868,7 @@ function r3BuildLevel(L) {
   grp.add(wim);
   R3.walls = wim; R3.wallCells = cells;
 
-  // Lampen an den Wänden (als Instanzen, damit sie mit abgesenkten Wänden mitgehen)
+  // Lampen an den Wänden
   const wallIdx = new Map(cells.map((c, i) => [c.y * W + c.x, i]));
   const fixGeo = new GB().box(0, 0, 0, 0.7, 0.09, 0.08, '#ffffff').build();
   const fix = new THREE.InstancedMesh(fixGeo, visMat(new THREE.MeshBasicMaterial({ vertexColors: true })), Math.max(1, L.lamps.length));
@@ -1915,7 +1929,7 @@ function updateLampFix(force) {
   let ch = false;
   for (const f of R3.lampFix) {
     const wh = f.wi >= 0 ? R3.wallCells[f.wi].h : WALL_H;
-    const h = wh > 2.15 ? 2.02 : -10;      // bei abgesenkter Wand ausblenden
+    const h = wh > 2.15 ? 2.02 : -10;
     if (h === f.h && !force) continue;
     f.h = h; ch = true;
     _q.setFromAxisAngle(_up, f.rot);
@@ -2102,6 +2116,8 @@ function r3Frame(dt, mode) {
     if (!vis) { if (m.bar) m.bar.visible = false; continue; }
     m.root.position.set(z.x, 0, z.y);
     m.root.rotation.y = Math.atan2(Math.cos(z.ang), Math.sin(z.ang));
+    const gh = !z.dead && z.state !== 'lying';
+    if (m.gh !== gh) { m.gh = gh; for (const g of m.ghosts) g.visible = gh; }
     if (z.dead || z.state === 'lying' || z.state === 'rise') {
       let f = 1;
       if (z.dead) f = Math.min(1, z.deadT / 0.4);
@@ -2166,23 +2182,6 @@ function r3Frame(dt, mode) {
   }
   R3.partIM.count = n;
   if (n) { R3.partIM.instanceMatrix.needsUpdate = true; R3.partIM.instanceColor.needsUpdate = true; }
-
-  // Wände vor der Figur absenken
-  const cdx = Math.sin(az), cdz = Math.cos(az);
-  let changed = false;
-  const kk = Math.min(1, dt * 10);
-  R3.wallCells.forEach((c, i) => {
-    const vx = c.x + 0.5 - p.x, vz = c.y + 0.5 - p.y;
-    const along = vx * cdx + vz * cdz, perp = Math.abs(vx * cdz - vz * cdx);
-    c.t = along > -0.3 && along < 8 && perp < 2.4 + along * 0.5 ? WALL_LOW : WALL_H;
-    if (Math.abs(c.h - c.t) > 0.003) {
-      c.h += (c.t - c.h) * kk;
-      _m4.makeScale(1, c.h, 1).setPosition(c.x + 0.5, 0, c.y + 0.5);
-      R3.walls.setMatrixAt(i, _m4);
-      changed = true;
-    }
-  });
-  if (changed) { R3.walls.instanceMatrix.needsUpdate = true; updateLampFix(false); }
 
   drawVis();
   R3.renderer.render(R3.scene, R3.camera);
