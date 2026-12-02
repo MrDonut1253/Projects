@@ -2,9 +2,8 @@
    Grafik (three.js) – liest nur G, verändert die Logik nicht
    ---------------------------------------------------------
    · Low-Poly: alles aus Quadern/Zylindern, zu wenigen Meshes verschmolzen
-   · Dunkel: Taschenlampe mit Schatten, Deckenlampen, Notausgang
-   · Sichtmaske: alles außerhalb des Sichtkegels ist schwarz,
-     schon Erkundetes bleibt schwach sichtbar
+   · Licht: NUR die Taschenlampe (mit Schatten, daher dunkel hinter Wänden).
+     Sonst ist alles dunkel.
    · Nur Wände zwischen Kamera und Figur werden abgesenkt
    ========================================================= */
 const WALL_H = 2.3, WALL_LOW = 0.3;
@@ -13,37 +12,14 @@ const R3 = {
   renderer: null, scene: null, camera: null, quality: 'high',
   az: Math.PI / 4, pitch: 0.98, dist: 17, cam: { x: 0, z: 0, lx: 0, lz: 0 }, shake: 0,
   level: null, levelGroup: null, walls: null, wallCells: [], zm: new Map(), lootObj: new Map(),
-  lamps: [], lampData: [], lampT: 0, player: null, exitObj: null, tracers: [], parts: [], decals: null, decalN: 0,
+  player: null, exitObj: null, tracers: [], parts: [], decals: null, decalN: 0,
   laser: null, flashT: 0, vis: null
 };
 const COLS = {};
 const col = hex => typeof hex !== 'string' ? hex : COLS[hex] || (COLS[hex] = new THREE.Color(hex));
 const MATS = {};
 
-/* ---------- Sichtmaske (Shader-Patch für alle Welt-Materialien) ---------- */
-const VIS_U = { uVis: { value: null }, uVisSize: { value: new THREE.Vector2(1, 1) }, uVisMem: { value: 0.2 } };
-function visPatch(sh) {
-  sh.uniforms.uVis = VIS_U.uVis; sh.uniforms.uVisSize = VIS_U.uVisSize; sh.uniforms.uVisMem = VIS_U.uVisMem;
-  sh.vertexShader = 'varying vec2 vVisW;\n' + sh.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
-    { vec4 vwp = vec4( transformed, 1.0 );
-      #ifdef USE_INSTANCING
-        vwp = instanceMatrix * vwp;
-      #endif
-      vwp = modelMatrix * vwp; vVisW = vwp.xz; }`);
-  sh.fragmentShader = 'varying vec2 vVisW;\nuniform sampler2D uVis;\nuniform vec2 uVisSize;\nuniform float uVisMem;\n' +
-    sh.fragmentShader
-      // nicht sichtbar: Lichtberechnung (Lampen, Schatten) komplett überspringen
-      .replace('#include <lights_lambert_fragment>', `vec2 vm = texture2D( uVis, vVisW / uVisSize ).rg;
-    if ( vm.r < 0.004 ) {
-      gl_FragColor = linearToOutputTexel( vec4( diffuseColor.rgb * vm.g * uVisMem * 0.55, 1.0 ) );
-      return;
-    }
-    #include <lights_lambert_fragment>`)
-      .replace('#include <opaque_fragment>', `#include <opaque_fragment>
-    { vec2 vm2 = texture2D( uVis, vVisW / uVisSize ).rg;
-      gl_FragColor.rgb *= max( vm2.r, vm2.g * uVisMem ); }`);
-}
-function visMat(m) { m.onBeforeCompile = visPatch; m.customProgramCacheKey = () => 'vis'; return m; }
+function visMat(m) { return m; }
 function matL(hex) { return MATS['l' + hex] || (MATS['l' + hex] = visMat(new THREE.MeshLambertMaterial({ color: hex }))); }
 function matB(hex) { return MATS['b' + hex] || (MATS['b' + hex] = visMat(new THREE.MeshBasicMaterial({ color: hex }))); }
 
@@ -255,14 +231,21 @@ let HUMAN_MAT = null, EYE_MAT = null;
 const HGEO = {};
 // baut ein Teil einmal und verwendet es für gleich aussehende Figuren wieder
 function hPart(key, fn) { return HGEO[key] || (HGEO[key] = fn(new GB()).build()); }
+let SELF_MAT = null;
 function makeHuman(o) {
-  HUMAN_MAT = HUMAN_MAT || visMat(new THREE.MeshLambertMaterial({ vertexColors: true }));
+  HUMAN_MAT = HUMAN_MAT || new THREE.MeshLambertMaterial({ vertexColors: true });
+  // Spieler: leicht selbstleuchtend, damit man sich im Dunkeln sieht
+  if (!SELF_MAT) {
+    SELF_MAT = new THREE.MeshLambertMaterial({ vertexColors: true });
+    // eigene Farben schwach selbstleuchtend (Kleidung bleibt erkennbar), dazu normales Licht
+    SELF_MAT.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += diffuseColor.rgb * 0.32;'); };
+  }
   EYE_MAT = EYE_MAT || visMat(new THREE.MeshBasicMaterial({ vertexColors: true }));
   const root = new THREE.Group(), body = new THREE.Group();
   root.add(body);
   body.scale.setScalar(o.scale || 1);
   const w = o.wide || 1, meshes = [];
-  const mk = (geo, parent, mat = HUMAN_MAT) => { const m = new THREE.Mesh(geo, mat); m.castShadow = !!o.shadow; parent.add(m); meshes.push(m); return m; };
+  const mk = (geo, parent, mat = o.self ? SELF_MAT : HUMAN_MAT) => { const m = new THREE.Mesh(geo, mat); m.castShadow = !!o.shadow; parent.add(m); meshes.push(m); return m; };
   const pivot = (x, y, z) => { const p = new THREE.Group(); p.position.set(x, y, z); body.add(p); return p; };
   // Rumpf + Kopf + Haare + Rucksack = ein Teil
   mk(hPart(['t', o.shirt, o.skin, o.hair, o.pack, w].join(), g => {
@@ -306,7 +289,7 @@ function zombieModel(z) {
   if (z.type === 'brute') o = { skin: '#8a7f8f', shirt: '#4a3a3a', pants: '#2a2a2e', scale: 1.28, wide: 1.35, eyes: '#ff6a2a' };
   else if (z.type === 'runner') o = { skin: '#b0a58f', shirt: '#7a2a2a', pants: pk(Z_PANTS), scale: 0.95, wide: 0.85, eyes: '#ffdd44' };
   else o = { skin: pk(Z_SKIN), shirt: G.L.themeId === 'klinik' && Math.random() < 0.5 ? '#9fb3bf' : pk(Z_SHIRT), pants: pk(Z_PANTS), hair: Math.random() < 0.6 ? pk(['#2a221c', '#4a3a2a', '#777', '#1a1a1a']) : null, eyes: '#ff4a3a' };
-  o.shadow = true; o.ghost = '#7a1c16';
+  o.shadow = false; o.ghost = '#7a1c16';   // Zombies werfen keinen Schatten, sonst verdeckt der vorderste die ganze Horde
   const m = makeHuman(o);
   m.armL.rotation.x = m.armR.rotation.x = -1.3;
   m.armL.rotation.z = 0.1; m.armR.rotation.z = -0.1;
@@ -347,18 +330,12 @@ function r3Init(canvas) {
   r.shadowMap.type = THREE.PCFShadowMap;
   r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.1;
   const scene = R3.scene = new THREE.Scene();
-  scene.background = new THREE.Color('#030405');
+  scene.background = new THREE.Color('#000000');
   R3.camera = new THREE.PerspectiveCamera(36, 1, 0.5, 150);
-  R3.hemi = new THREE.HemisphereLight('#6a7a9a', '#20232b', 0.8);
-  scene.add(R3.hemi);
   // Taschenlampe
-  const fl = R3.flash = new THREE.SpotLight('#fff3dc', 34, 24, 0.5, 0.5, 1.25);
+  const fl = R3.flash = new THREE.SpotLight('#fff3dc', 40, 26, 0.55, 0.4, 1.2);
   fl.castShadow = true; fl.shadow.camera.near = 0.15; fl.shadow.camera.far = 25; fl.shadow.bias = -0.0005; fl.shadow.normalBias = 0.02;
   scene.add(fl, fl.target);
-  R3.glow = new THREE.PointLight('#ffdcb0', 1.6, 5.5, 1.6); scene.add(R3.glow);
-  R3.muzzle = new THREE.PointLight('#ffb35a', 0, 9, 1.5); scene.add(R3.muzzle);
-  R3.exitLight = new THREE.PointLight('#ff3020', 0, 7, 1.4); scene.add(R3.exitLight);
-  for (let i = 0; i < 4; i++) { const l = new THREE.PointLight('#ffe6bf', 0, 9, 1.5); scene.add(l); R3.lamps.push(l); }
   // Effekte
   const trMat = () => new THREE.MeshBasicMaterial({ color: '#ffcf70', transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending });
   for (let i = 0; i < 10; i++) { const m = new THREE.Mesh(gBox(1, 1, 1), trMat()); m.visible = false; scene.add(m); R3.tracers.push({ m, t: 0 }); }
@@ -372,7 +349,7 @@ function r3Init(canvas) {
   R3.decals = new THREE.InstancedMesh(dg, visMat(new THREE.MeshLambertMaterial({ color: '#5c0808', polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })), 260);
   R3.decals.count = 0; R3.decals.frustumCulled = false; scene.add(R3.decals);
   // Spieler
-  R3.player = makeHuman({ skin: '#e0b48a', shirt: '#4c5a3e', pants: '#2b2f36', hair: '#3a2a1e', pack: '#5a4a32', gun: true, shadow: false, ghost: '#d8c9a0' });
+  R3.player = makeHuman({ skin: '#e0b48a', shirt: '#4c5a3e', pants: '#2b2f36', hair: '#3a2a1e', pack: '#5a4a32', gun: true, shadow: false, ghost: '#d8c9a0', self: true });
   scene.add(R3.player.root);
   r3ApplyQuality();
   r3Resize();
@@ -425,7 +402,6 @@ function r3BuildLevel(L) {
   R3.scene.add(grp);
   const { W, H, grid, room } = L;
   const PR = makeRng(L.seed ^ 0x5bd1e995);
-  buildVis(W, H);
 
   // Boden
   const fg = new GB();
@@ -486,20 +462,6 @@ function r3BuildLevel(L) {
   grp.add(wim);
   R3.walls = wim; R3.wallCells = cells;
 
-  // Lampen an den Wänden
-  const wallIdx = new Map(cells.map((c, i) => [c.y * W + c.x, i]));
-  const fixGeo = new GB().box(0, 0, 0, 0.7, 0.09, 0.08, '#ffffff').build();
-  const fix = new THREE.InstancedMesh(fixGeo, visMat(new THREE.MeshBasicMaterial({ vertexColors: true })), Math.max(1, L.lamps.length));
-  fix.count = L.lamps.length;
-  R3.lampFix = L.lamps.map((l, i) => {
-    const wi = l.side === 'n' ? wallIdx.get((l.y - 1) * W + Math.floor(l.x)) : wallIdx.get(Math.floor(l.y) * W + l.x - 1);
-    fix.setColorAt(i, col(l.color));
-    return { i, wi: wi === undefined ? -1 : wi, x: l.side === 'n' ? l.x : l.x + 0.04, z: l.side === 'n' ? l.y + 0.04 : l.y, rot: l.side === 'n' ? 0 : Math.PI / 2, h: -1 };
-  });
-  R3.fix = fix; grp.add(fix);
-  updateLampFix(true);
-  R3.lampData = L.lamps.map((l, i) => ({ ...l, lx: l.side === 'n' ? l.x : l.x + 1.3, lz: l.side === 'n' ? l.y + 1.3 : l.y, ph: i * 1.7 }));
-
   // Notausgang
   const ex = L.exit, eg = new THREE.Group();
   eg.position.set(ex.x + 0.5, 0, ex.y + 0.5);
@@ -511,12 +473,10 @@ function r3BuildLevel(L) {
   const door = new THREE.Mesh(gBox(0.8, 2.1, 0.08), matL('#7a1f1a'));
   door.position.set(0, 1.05, 0.3); eg.add(door);
   const bar = new THREE.Mesh(gBox(0.6, 0.06, 0.06), matL('#c8c8c8')); bar.position.set(0, 1.0, 0.37); eg.add(bar);
-  const sign = new THREE.Mesh(new THREE.PlaneGeometry(0.8, 0.28), visMat(new THREE.MeshBasicMaterial({ map: textTex('AUSGANG', '#0d7a2c', '#ffffff') })));
+  const sign = new THREE.Mesh(new THREE.PlaneGeometry(0.8, 0.28), visMat(new THREE.MeshLambertMaterial({ map: textTex('AUSGANG', '#0d7a2c', '#ffffff') })));
   sign.position.set(0, 2.36, 0.52); eg.add(sign);
   grp.add(eg);
   R3.exitObj = { g: eg, door, bar, open: 0 };
-  const ca = Math.cos(eg.rotation.y), sa = Math.sin(eg.rotation.y);
-  R3.exitLight.position.set(ex.x + 0.5 + sa * 1.1, 2.0, ex.y + 0.5 + ca * 1.1);
 
   // Beute
   for (const l of G.loot) {
@@ -541,20 +501,6 @@ function r3BuildLevel(L) {
   }
   // Kamera sofort auf den Spieler
   R3.cam.x = G.p.x; R3.cam.z = G.p.y; R3.cam.lx = 0; R3.cam.lz = 0;
-}
-
-function updateLampFix(force) {
-  let ch = false;
-  for (const f of R3.lampFix) {
-    const wh = f.wi >= 0 ? R3.wallCells[f.wi].h : WALL_H;
-    const h = wh > 2.15 ? 2.02 : -10;
-    if (h === f.h && !force) continue;
-    f.h = h; ch = true;
-    _q.setFromAxisAngle(_up, f.rot);
-    _m4.compose(_p3.set(f.x, h, f.z), _q, _s3.set(1, 1, 1));
-    R3.fix.setMatrixAt(f.i, _m4);
-  }
-  if (ch) R3.fix.instanceMatrix.needsUpdate = true;
 }
 
 /* ---------- Effekte aus Spielereignissen ---------- */
@@ -583,7 +529,6 @@ function r3Event(e) {
       tr.m.rotation.set(0, Math.atan2(e.dx, e.dy), 0);
       tr.m.visible = true; tr.t = 0.07; tr.m.material.opacity = 0.9;
       R3.flashT = 0.06; R3.shake = Math.max(R3.shake, 0.07);
-      R3.muzzle.position.set(e.x, 1.4, e.y);
       R3.flashSprite.position.set(e.x, 1.33, e.y);
       if (e.wall) burst(e.ex, 1.3, e.ey, 5, '#ffd27a', 2.5, 2);
       break;
@@ -612,64 +557,6 @@ function r3MouseGround(cx, cy) {
 function r3Project(x, y, h) {
   _v3.set(x, h, y).project(R3.camera);
   return { x: (_v3.x + 1) / 2 * window.innerWidth, y: (1 - _v3.y) / 2 * window.innerHeight, on: _v3.z < 1 };
-}
-
-/* ---------- Sichtmaske: wird direkt auf der Grafikkarte in eine kleine Textur gezeichnet ----------
-   Rot = jetzt sichtbar (Sichtkegel + Nahbereich), Grün = schon erkundet */
-const VIS_VS = 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4( position, 1.0 ); }';
-function buildVis(W, H) {
-  if (R3.vis) { R3.vis.rt.dispose(); R3.vis.seenTex.dispose(); }
-  const S = 4;
-  const rt = new THREE.WebGLRenderTarget(W * S, H * S, { depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
-  const scene = new THREE.Scene(); scene.background = new THREE.Color(0, 0, 0);
-  const cam = new THREE.OrthographicCamera(0, W, H, 0, -1, 1);
-  const seenData = new Uint8Array(W * H);
-  const seenTex = new THREE.DataTexture(seenData, W, H, THREE.RedFormat, THREE.UnsignedByteType);
-  seenTex.unpackAlignment = 1; seenTex.minFilter = seenTex.magFilter = THREE.LinearFilter; seenTex.needsUpdate = true;
-  const mem = new THREE.Mesh(new THREE.PlaneGeometry(W, H), new THREE.ShaderMaterial({
-    uniforms: { t: { value: seenTex } }, vertexShader: VIS_VS, depthTest: false, depthWrite: false,
-    fragmentShader: 'uniform sampler2D t; varying vec2 vUv; void main() { gl_FragColor = vec4( 0.0, texture2D( t, vUv ).r, 0.0, 1.0 ); }'
-  }));
-  mem.position.set(W / 2, H / 2, 0); mem.renderOrder = 0; mem.frustumCulled = false;
-  const redMat = new THREE.ShaderMaterial({ vertexShader: VIS_VS, fragmentShader: 'void main() { gl_FragColor = vec4( 1.0, 0.0, 0.0, 1.0 ); }', transparent: true, blending: THREE.AdditiveBlending, depthTest: false, depthWrite: false, side: THREE.DoubleSide });
-  const fan = n => {
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array((n + 1) * 3), 3).setUsage(THREE.DynamicDrawUsage));
-    g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array((n + 1) * 2), 2));
-    const idx = []; for (let k = 1; k < n; k++) idx.push(0, k, k + 1);
-    g.setIndex(idx);
-    const m = new THREE.Mesh(g, redMat); m.frustumCulled = false; m.renderOrder = 1;
-    return m;
-  };
-  const cone = fan(VIEW_RAYS + 1), near = fan(NEAR_RAYS + 1);
-  scene.add(mem, cone, near);
-  R3.vis = { rt, scene, cam, seenData, seenTex, cone, near, W, H, seenT: 0 };
-  VIS_U.uVis.value = rt.texture; VIS_U.uVisSize.value.set(W, H);
-}
-function drawVis(dt) {
-  const V = R3.vis, v = G.view;
-  if (!V || !v) return;
-  // Erkundetes: kleine Textur, nur ein paar Mal pro Sekunde hochladen
-  V.seenT -= dt;
-  if (V.seenT <= 0) {
-    V.seenT = 0.25;
-    const s = G.seen, d = V.seenData;
-    for (let i = 0; i < d.length; i++) d[i] = s[i] ? 255 : 0;
-    V.seenTex.needsUpdate = true;
-  }
-  const setFan = (mesh, pts, closed) => {
-    const a = mesh.geometry.attributes.position, arr = a.array, n = pts.length / 2;
-    arr[0] = v.x; arr[1] = v.y; arr[2] = 0;
-    for (let k = 0; k < n; k++) { arr[(k + 1) * 3] = pts[k * 2]; arr[(k + 1) * 3 + 1] = pts[k * 2 + 1]; arr[(k + 1) * 3 + 2] = 0; }
-    if (closed) { arr[(n + 1) * 3] = pts[0]; arr[(n + 1) * 3 + 1] = pts[1]; arr[(n + 1) * 3 + 2] = 0; }
-    a.needsUpdate = true;
-  };
-  setFan(V.cone, v.cone, false);
-  setFan(V.near, v.near, true);
-  const r = R3.renderer;
-  r.setRenderTarget(V.rt);
-  r.render(V.scene, V.cam);
-  r.setRenderTarget(null);
 }
 
 /* ---------- Pro Bild ---------- */
@@ -714,35 +601,15 @@ function r3Frame(dt, mode) {
   const ca = Math.cos(p.ang), sa = Math.sin(p.ang);
   R3.flash.position.set(p.x + ca * 0.45, 1.35, p.y + sa * 0.45);
   R3.flash.target.position.set(p.x + ca * 7, 0.2, p.y + sa * 7);
-  R3.flash.intensity = p.dead ? 0 : 34;
-  R3.glow.position.set(p.x - ca * 0.2, 2.4, p.y - sa * 0.2);
+  R3.flash.intensity = p.dead ? 0 : 40;
   R3.flashT -= dt;
-  R3.muzzle.intensity = R3.flashT > 0 ? 30 : 0;
   R3.flashSprite.material.opacity = R3.flashT > 0 ? 0.9 : 0;
-
-  // Deckenlampen: die nächsten bekommen ein echtes Licht
-  R3.lampT -= dt;
-  if (R3.lampT <= 0) {
-    R3.lampT = 0.25;
-    const n = R3.quality === 'high' ? 4 : 2;
-    const near = R3.lampData.map(l => [l, (l.lx - p.x) ** 2 + (l.lz - p.y) ** 2]).filter(e => e[1] < 26 * 26).sort((a, b) => a[1] - b[1]).slice(0, n);
-    R3.lamps.forEach((lt, i) => { lt.userData.l = near[i] ? near[i][0] : null; if (near[i]) { lt.position.set(near[i][0].lx, 2.2, near[i][0].lz); lt.color.set(near[i][0].color); } });
-  }
-  for (const lt of R3.lamps) {
-    const l = lt.userData.l;
-    if (!l) { lt.intensity = 0; continue; }
-    let f = 1;
-    if (l.flicker) { const s = Math.sin(t * 13 + l.ph) + Math.sin(t * 31 + l.ph * 2); f = s > 1.2 ? 0.15 : Math.sin(t * 2.3 + l.ph) > 0.92 ? 0.05 : 1; }
-    lt.intensity = 3.4 * f;
-  }
 
   // Ausgang
   const eo = R3.exitObj;
   eo.open += ((p.hasKey ? 1 : 0) - eo.open) * Math.min(1, dt * 3);
   eo.door.position.x = eo.open * 0.75; eo.bar.position.x = eo.open * 0.75;
   eo.door.material = p.hasKey ? matL('#1f7a36') : matL('#7a1f1a');
-  R3.exitLight.color.set(p.hasKey ? '#30ff70' : '#ff3020');
-  R3.exitLight.intensity = (p.hasKey ? 6 + Math.sin(t * 6) * 2 : 2.5);
 
   // Beute
   for (const l of G.loot) {
@@ -844,8 +711,7 @@ function r3Frame(dt, mode) {
       changed = true;
     }
   });
-  if (changed) { R3.walls.instanceMatrix.needsUpdate = true; updateLampFix(false); }
+  if (changed) R3.walls.instanceMatrix.needsUpdate = true;
 
-  drawVis(dt);
   R3.renderer.render(R3.scene, R3.camera);
 }
