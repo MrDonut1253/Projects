@@ -5,9 +5,9 @@
    · Dunkel: Taschenlampe mit Schatten, Deckenlampen, Notausgang
    · Sichtmaske: alles außerhalb des Sichtkegels ist schwarz,
      schon Erkundetes bleibt schwach sichtbar
-   · Von Wänden verdeckte Figuren erscheinen als Umriss
+   · Nur Wände zwischen Kamera und Figur werden abgesenkt
    ========================================================= */
-const WALL_H = 2.3;
+const WALL_H = 2.3, WALL_LOW = 0.3;
 const _m4 = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s3 = new THREE.Vector3(), _p3 = new THREE.Vector3(), _up = new THREE.Vector3(0, 1, 0);
 const R3 = {
   renderer: null, scene: null, camera: null, quality: 'high',
@@ -774,6 +774,23 @@ function r3Frame(dt, mode) {
   }
   R3.partIM.count = n;
   if (n) { R3.partIM.instanceMatrix.needsUpdate = true; R3.partIM.instanceColor.needsUpdate = true; }
+
+  // Nur Wände absenken, die zwischen Kamera und Figur stehen (näher am Bildschirm als die Figur)
+  const cdx = Math.sin(az), cdz = Math.cos(az);
+  let changed = false;
+  const kk = Math.min(1, dt * 10);
+  R3.wallCells.forEach((c, i) => {
+    const vx = c.x + 0.5 - p.x, vz = c.y + 0.5 - p.y;
+    const along = vx * cdx + vz * cdz, perp = Math.abs(vx * cdz - vz * cdx);
+    c.t = along > 0.3 && along < 3.4 && perp < 1.15 + along * 0.2 ? WALL_LOW : WALL_H;
+    if (Math.abs(c.h - c.t) > 0.003) {
+      c.h += (c.t - c.h) * kk;
+      _m4.makeScale(1, c.h, 1).setPosition(c.x + 0.5, 0, c.y + 0.5);
+      R3.walls.setMatrixAt(i, _m4);
+      changed = true;
+    }
+  });
+  if (changed) { R3.walls.instanceMatrix.needsUpdate = true; updateLampFix(false); }
 
   drawVis();
   R3.renderer.render(R3.scene, R3.camera);
