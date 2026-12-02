@@ -1,0 +1,106 @@
+/* =========================================================
+   Eingabe: Zwei Touch-Sticks (iPad), Tastatur + Maus (PC)
+   Links ziehen = laufen · rechts ziehen = zielen,
+   weit ziehen = schießen
+   ========================================================= */
+const STICK_R = 64, FIRE_AT = 0.62;
+const IN = {
+  L: { id: null, ox: 0, oy: 0, x: 0, y: 0 },
+  R: { id: null, ox: 0, oy: 0, x: 0, y: 0 },
+  keys: {}, mouse: { x: 0, y: 0, down: false, active: false },
+  reload: false, heal: false, pause: false, touch: false
+};
+
+function inInit(canvas) {
+  const elL = document.getElementById('stickL'), elR = document.getElementById('stickR');
+  const show = (el, s) => {
+    el.style.display = 'block';
+    el.style.left = s.ox + 'px'; el.style.top = s.oy + 'px';
+    el.firstElementChild.style.transform = `translate(${s.x}px, ${s.y}px)`;
+  };
+  const stickFor = id => IN.L.id === id ? IN.L : IN.R.id === id ? IN.R : null;
+  canvas.addEventListener('pointerdown', e => {
+    auInit();
+    if (e.pointerType === 'mouse') {
+      IN.mouse.active = true; IN.mouse.x = e.clientX; IN.mouse.y = e.clientY;
+      if (e.button === 0) IN.mouse.down = true;
+      return;
+    }
+    IN.touch = true; IN.mouse.active = false;
+    const s = e.clientX < window.innerWidth * 0.5 ? IN.L : IN.R;
+    if (s.id !== null) return;
+    s.id = e.pointerId; s.ox = e.clientX; s.oy = e.clientY; s.x = 0; s.y = 0;
+    try { canvas.setPointerCapture(e.pointerId); } catch (err) { }
+    show(s === IN.L ? elL : elR, s);
+    e.preventDefault();
+  });
+  canvas.addEventListener('pointermove', e => {
+    if (e.pointerType === 'mouse') { IN.mouse.active = true; IN.mouse.x = e.clientX; IN.mouse.y = e.clientY; return; }
+    const s = stickFor(e.pointerId);
+    if (!s) return;
+    let dx = e.clientX - s.ox, dy = e.clientY - s.oy;
+    const d = Math.hypot(dx, dy);
+    // Stick wandert mit, wenn man weiter zieht
+    if (d > STICK_R) { s.ox += dx * (1 - STICK_R / d); s.oy += dy * (1 - STICK_R / d); dx = e.clientX - s.ox; dy = e.clientY - s.oy; }
+    s.x = dx; s.y = dy;
+    show(s === IN.L ? elL : elR, s);
+    e.preventDefault();
+  });
+  const end = e => {
+    if (e.pointerType === 'mouse') { if (e.button === 0) IN.mouse.down = false; return; }
+    const s = stickFor(e.pointerId);
+    if (!s) return;
+    s.id = null; s.x = s.y = 0;
+    (s === IN.L ? elL : elR).style.display = 'none';
+  };
+  canvas.addEventListener('pointerup', end);
+  canvas.addEventListener('pointercancel', end);
+  canvas.addEventListener('contextmenu', e => e.preventDefault());
+  window.addEventListener('blur', () => { IN.keys = {}; IN.mouse.down = false; });
+  window.addEventListener('keydown', e => {
+    const k = e.key.toLowerCase();
+    IN.keys[k] = true; auInit();
+    if (k === 'r') IN.reload = true;
+    if (k === 'q' || k === 'h' || k === 'f') IN.heal = true;
+    if (k === 'escape' || k === 'p') IN.pause = true;
+    if (k === ' ' || k.startsWith('arrow')) e.preventDefault();
+  });
+  window.addEventListener('keyup', e => { IN.keys[e.key.toLowerCase()] = false; });
+  document.addEventListener('gesturestart', e => e.preventDefault());
+  document.addEventListener('touchmove', e => { if (!e.target.closest('.scroll')) e.preventDefault(); }, { passive: false });
+  document.addEventListener('dblclick', e => e.preventDefault());
+}
+function inReleaseSticks() {
+  for (const s of [IN.L, IN.R]) { s.id = null; s.x = s.y = 0; }
+  document.getElementById('stickL').style.display = 'none';
+  document.getElementById('stickR').style.display = 'none';
+}
+
+// Laufrichtung in Bildschirmkoordinaten (x rechts, y unten), Länge ≤ 1
+function inMove() {
+  let x = 0, y = 0;
+  if (IN.L.id !== null) {
+    const d = Math.hypot(IN.L.x, IN.L.y);
+    if (d > 8) { const m = Math.min(1, d / STICK_R); x = IN.L.x / d * m; y = IN.L.y / d * m; }
+  }
+  const k = IN.keys;
+  if (k['a'] || k['arrowleft']) x -= 1;
+  if (k['d'] || k['arrowright']) x += 1;
+  if (k['w'] || k['arrowup']) y -= 1;
+  if (k['s'] || k['arrowdown']) y += 1;
+  const m = Math.hypot(x, y);
+  if (m > 1) { x /= m; y /= m; }
+  return { x, y };
+}
+// Zielrichtung vom rechten Stick (oder null)
+function inAimStick() {
+  if (IN.R.id === null) return null;
+  const d = Math.hypot(IN.R.x, IN.R.y);
+  if (d < 10) return null;
+  return { x: IN.R.x / d, y: IN.R.y / d, mag: Math.min(1, d / STICK_R) };
+}
+function inTakeEdges() {
+  const r = { reload: IN.reload, heal: IN.heal, pause: IN.pause };
+  IN.reload = IN.heal = IN.pause = false;
+  return r;
+}

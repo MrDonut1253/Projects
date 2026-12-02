@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Letzter Ausgang">
+<meta name="theme-color" content="#050608">
+<title>Letzter Ausgang</title>
+<style>
+  html, body {
+    margin: 0; padding: 0; height: 100%; overflow: hidden; background: #030405; color: #e8ecf2;
+    touch-action: none; overscroll-behavior: none;
+    -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent;
+    font-family: -apple-system, "SF Pro Display", "Segoe UI", Roboto, Arial, sans-serif;
+  }
+  canvas#c { position: fixed; inset: 0; display: block; touch-action: none; }
+  .hidden { display: none !important; }
+  #hud { position: fixed; inset: 0; pointer-events: none; z-index: 5; }
+  #hud button { pointer-events: auto; }
+  #topLeft {
+    position: absolute; top: calc(env(safe-area-inset-top) + 12px); left: calc(env(safe-area-inset-left) + 14px);
+    display: flex; flex-direction: column; gap: 6px;
+  }
+  #lvl { font-size: 15px; font-weight: 700; color: #9fb0c4; letter-spacing: .5px; text-transform: uppercase; }
+  #obj { font-size: 19px; font-weight: 800; text-shadow: 0 2px 4px #000; }
+  #obj.urgent { color: #6dff8f; animation: pulse 0.9s infinite alternate; }
+  @keyframes pulse { from { opacity: 1; } to { opacity: .55; } }
+  #hpRow { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
+  #hpbar { width: 210px; height: 14px; border-radius: 7px; background: rgba(255,255,255,.12); overflow: hidden; box-shadow: inset 0 0 0 1px rgba(255,255,255,.12); }
+  #hpfill { height: 100%; width: 100%; background: #4fc65a; transition: width .2s; }
+  #hptxt { font-weight: 800; font-size: 15px; min-width: 30px; }
+  #keyIc { font-size: 22px; opacity: .2; filter: grayscale(1); transition: all .3s; }
+  #keyIc.on { opacity: 1; filter: none; transform: scale(1.15); }
+  #topRight { position: absolute; top: calc(env(safe-area-inset-top) + 10px); right: calc(env(safe-area-inset-right) + 12px); display: flex; gap: 10px; align-items: flex-start; }
+  #mini { width: 170px; height: 170px; }
+  .sbtn { width: 46px; height: 46px; border-radius: 13px; border: none; background: rgba(30,36,46,.7); color: #fff; font-size: 22px; display: flex; align-items: center; justify-content: center; }
+  #rightBtns {
+    position: absolute; right: calc(env(safe-area-inset-right) + 18px); top: 50%; transform: translateY(-30%);
+    display: flex; flex-direction: column; gap: 14px; align-items: center;
+  }
+  .rbtn {
+    width: 86px; height: 86px; border-radius: 50%; border: 2px solid rgba(255,255,255,.22); background: rgba(20,24,30,.62);
+    color: #fff; display: flex; flex-direction: column; align-items: center; justify-content: center; font-weight: 800; position: relative;
+  }
+  .rbtn:active { transform: scale(.94); }
+  #bHeal { width: 66px; height: 66px; font-size: 24px; }
+  #bHeal.off { opacity: .35; }
+  #bandN { position: absolute; right: -2px; bottom: -2px; background: #d03030; border-radius: 10px; font-size: 13px; padding: 1px 6px; }
+  #ammo b { font-size: 28px; }
+  #ammo small { font-size: 15px; opacity: .7; }
+  #bReload .lbl { font-size: 11px; opacity: .75; letter-spacing: .5px; margin-top: -2px; }
+  #bReload.warn { border-color: #ff5a3a; animation: pulse .5s infinite alternate; }
+  #reloadRing { position: absolute; inset: -6px; border-radius: 50%; opacity: 0; background: conic-gradient(#ffd24a var(--p, 0%), transparent 0); -webkit-mask: radial-gradient(circle, transparent 58%, #000 60%); mask: radial-gradient(circle, transparent 58%, #000 60%); }
+  #bReload.busy #reloadRing { opacity: 1; }
+  .stick { position: fixed; width: 140px; height: 140px; margin: -70px 0 0 -70px; border-radius: 50%; border: 2px solid rgba(255,255,255,.25); background: rgba(255,255,255,.06); display: none; pointer-events: none; z-index: 4; }
+  .stick i { position: absolute; left: 45px; top: 45px; width: 50px; height: 50px; border-radius: 50%; background: rgba(255,255,255,.35); }
+  #stickR { border-color: rgba(255,120,90,.35); }
+  #stickR::after { content: ''; position: absolute; inset: 26px; border-radius: 50%; border: 1px dashed rgba(255,120,90,.45); }
+  #touchHint { position: absolute; bottom: calc(env(safe-area-inset-bottom) + 14px); left: 0; right: 0; display: flex; justify-content: space-between; padding: 0 9vw; font-size: 14px; font-weight: 700; color: rgba(255,255,255,.35); }
+  #vignette { position: fixed; inset: 0; pointer-events: none; z-index: 3; opacity: 0; background: radial-gradient(ellipse at center, transparent 45%, rgba(170,0,0,.75) 100%); }
+  #banner {
+    position: fixed; top: 19%; left: 50%; transform: translate(-50%, -50%) scale(.9); opacity: 0; z-index: 7; pointer-events: none;
+    background: rgba(12,14,18,.82); border: 1px solid rgba(255,255,255,.15); padding: 12px 26px; border-radius: 14px;
+    font-size: 20px; text-align: center; transition: opacity .3s, transform .3s; max-width: 80vw;
+  }
+  #banner span { font-size: 16px; opacity: .85; }
+  #banner.on { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+  #banner.alarm { background: rgba(140,15,15,.9); border-color: #ff6a5a; }
+  #banner.info b { font-size: 24px; }
+  #ftexts { position: fixed; inset: 0; pointer-events: none; z-index: 6; }
+  .ftext { position: absolute; left: 0; top: 0; font-weight: 900; font-size: 18px; text-shadow: 0 2px 3px #000, 0 0 8px rgba(0,0,0,.6); white-space: nowrap; }
+  .overlay {
+    position: fixed; inset: 0; z-index: 10; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
+    background: radial-gradient(ellipse at center, rgba(5,6,8,.55), rgba(3,4,5,.94)); text-align: center; padding: 20px;
+  }
+  .logo { font-size: clamp(44px, 8vw, 92px); font-weight: 900; letter-spacing: 4px; line-height: .95; color: #f2f2f2; text-shadow: 0 0 30px rgba(255,60,40,.35), 0 4px 0 #3a0c0c; }
+  .logo small { display: block; font-size: .28em; letter-spacing: 6px; color: #2ee06a; margin-top: 14px; text-shadow: 0 0 12px rgba(46,224,106,.6); }
+  .btn {
+    font: inherit; font-size: 22px; font-weight: 800; color: #fff; border: none; min-width: 280px;
+    background: linear-gradient(#c8372d, #8d1d17); border-radius: 14px; padding: 14px 30px; box-shadow: 0 5px 0 #4f0e0b, 0 10px 20px rgba(0,0,0,.4);
+  }
+  .btn:active { transform: translateY(3px); box-shadow: 0 2px 0 #4f0e0b; }
+  .btn.grey { background: linear-gradient(#4a5260, #2f353f); box-shadow: 0 5px 0 #1b1f25; font-size: 18px; }
+  .btn.green { background: linear-gradient(#2fb85a, #1a7a3a); box-shadow: 0 5px 0 #0e4520; }
+  .col { display: flex; flex-direction: column; gap: 14px; align-items: center; margin-top: 8px; }
+  .info { color: #aab4c2; font-size: 15px; max-width: 560px; line-height: 1.45; }
+  .info b { color: #e8ecf2; }
+  .panel { background: rgba(16,19,24,.92); border: 1px solid rgba(255,255,255,.1); border-radius: 18px; padding: 22px 34px; box-shadow: 0 10px 40px rgba(0,0,0,.5); }
+  .panel h2 { margin: 0 0 6px; font-size: 32px; }
+  .stats { display: grid; grid-template-columns: auto auto; gap: 6px 26px; text-align: left; font-size: 17px; margin: 14px auto 6px; width: max-content; }
+  .stats span { color: #9aa6b4; } .stats b { text-align: right; }
+  #best { color: #ffd24a; font-weight: 700; min-height: 20px; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="vignette"></div>
+<div id="ftexts"></div>
+<div class="stick" id="stickL"><i></i></div>
+<div class="stick" id="stickR"><i></i></div>
+
+<div id="hud" class="hidden">
+  <div id="topLeft">
+    <div id="lvl"></div>
+    <div id="obj"></div>
+    <div id="hpRow"><span>❤</span><div id="hpbar"><div id="hpfill"></div></div><span id="hptxt">100</span><span id="keyIc">🔑</span></div>
+  </div>
+  <div id="topRight">
+    <canvas id="mini" width="340" height="340"></canvas>
+    <div style="display:flex;flex-direction:column;gap:8px">
+      <button class="sbtn" id="bPause">⏸</button>
+      <button class="sbtn" id="bMute">🔊</button>
+    </div>
+  </div>
+  <div id="rightBtns">
+    <button class="rbtn" id="bHeal">🩹<span id="bandN">1</span></button>
+    <button class="rbtn" id="bReload"><div id="reloadRing"></div><div id="ammo"></div><div class="lbl">NACHLADEN</div></button>
+  </div>
+  <div id="touchHint"><span>◀ links ziehen: laufen</span><span>rechts ziehen: zielen · weit ziehen: schießen ▶</span></div>
+</div>
+<div id="banner"></div>
+
+<div class="overlay" id="menuBox">
+  <div class="logo">LETZTER AUSGANG<small>ENTKOMME, SOLANGE DU KANNST</small></div>
+  <div class="col">
+    <button class="btn green hidden" id="bContinue">▶ Weiter</button>
+    <button class="btn" id="bNew">Neues Spiel</button>
+    <button class="btn grey" id="bQuality">Grafik: Hoch</button>
+  </div>
+  <div id="best"></div>
+  <div class="info">
+    Jedes Level wird neu erzeugt. Finde die <b>🔑 Schlüsselkarte</b>, dann geht der Alarm los und der <b>Ausgang</b> öffnet sich.<br>
+    Du siehst nur, was vor dir liegt. Schüsse locken Zombies an.<br><br>
+    <b>iPad:</b> links ziehen = laufen · rechts ziehen = zielen, weit ziehen = schießen<br>
+    <b>PC:</b> WASD laufen · Maus zielen · Klick schießen · R nachladen · Q Verband · Esc Pause
+  </div>
+</div>
+
+<div class="overlay hidden" id="pauseBox">
+  <div class="panel">
+    <h2>Pause</h2>
+    <div class="info" id="seedInfo"></div>
+    <div class="col">
+      <button class="btn green" id="bResume">Weiterspielen</button>
+      <button class="btn grey" id="bMenu">Hauptmenü</button>
+    </div>
+  </div>
+</div>
+
+<div class="overlay hidden" id="winBox">
+  <div class="panel">
+    <h2 id="winTitle">Entkommen!</h2>
+    <div class="stats" id="winStats"></div>
+    <div class="info" id="winNext"></div>
+    <div class="col"><button class="btn green" id="bNext">Nächstes Level ▶</button></div>
+  </div>
+</div>
+
+<div class="overlay hidden" id="deadBox">
+  <div class="panel">
+    <h2 style="color:#ff5a4a">Du wurdest gefressen</h2>
+    <div class="stats" id="deadStats"></div>
+    <div class="col">
+      <button class="btn" id="bRetry">Neuer Versuch</button>
+      <button class="btn grey" id="bDeadMenu">Hauptmenü</button>
+    </div>
+  </div>
+</div>
+
+<!--THREE-->
+<!--GAME-->
+</body>
+</html>

@@ -1,0 +1,183 @@
+/* =========================================================
+   Hauptschleife, Spielablauf, Speichern
+   ========================================================= */
+const SAVE_KEY = 'la-run', BEST_KEY = 'la-best';
+const M = { mode: 'menu', run: null, levelT: 0, deadT: 0 };
+
+function loadRun() { try { return JSON.parse(localStorage.getItem(SAVE_KEY)); } catch (e) { return null; } }
+function saveRun() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(M.run)); } catch (e) { } }
+function clearRun() { try { localStorage.removeItem(SAVE_KEY); } catch (e) { } }
+function bestLevel() { try { return +localStorage.getItem(BEST_KEY) || 0; } catch (e) { return 0; } }
+function setBest(n) { try { if (n > bestLevel()) localStorage.setItem(BEST_KEY, String(n)); } catch (e) { } }
+
+function newRun() {
+  M.run = { seed: (Math.random() * 4294967296) >>> 0, level: 1, carry: null, kills: 0, time: 0 };
+  saveRun();
+  startLevel();
+}
+function startLevel() {
+  const r = M.run;
+  simStartLevel(r.level, hashSeed(r.seed, r.level), r.carry);
+  r3BuildLevel(G.L);
+  uiClearTexts(); UI.last = {};
+  inReleaseSticks();
+  M.mode = 'play'; M.levelT = 0;
+  uiShow(null);
+  uiBanner(`<b>Level ${r.level} · ${G.L.theme.name}</b><br><span>Finde die 🔑 Schlüsselkarte und entkomme durch den Ausgang</span>`, 'info', 4.5);
+}
+function menu() {
+  M.mode = 'menu';
+  const r = loadRun();
+  $('bContinue').classList.toggle('hidden', !r);
+  if (r) $('bContinue').textContent = `▶ Weiter: Level ${r.level}`;
+  const b = bestLevel();
+  $('best').textContent = b ? `Rekord: Level ${b} erreicht` : '';
+  $('bQuality').textContent = 'Grafik: ' + (R3.quality === 'high' ? 'Hoch' : 'Niedrig');
+  uiShow('menuBox');
+  // Hintergrund: ein Level, in dem die Figur steht und sich umsieht
+  if (!G.L) { simStartLevel(1, (Math.random() * 1e9) >>> 0, null); r3BuildLevel(G.L); G.state = 'idle'; }
+}
+function pause(on) {
+  if (on && M.mode === 'play') { M.mode = 'pause'; inReleaseSticks(); $('seedInfo').textContent = `Lauf-Seed ${M.run.seed} · Level ${M.run.level}`; uiShow('pauseBox'); }
+  else if (!on && M.mode === 'pause') { M.mode = 'play'; uiShow(null); }
+}
+
+// Zielhilfe für Touch: Richtung rastet leicht auf nahe, sichtbare Zombies ein
+function aimAssist(dir) {
+  const p = G.p, a0 = Math.atan2(dir[1], dir[0]);
+  let best = null, bd = 0.2;
+  for (const z of G.zs) {
+    if (z.dead || z.state === 'lying' || !z.inView) continue;
+    const d = Math.hypot(z.x - p.x, z.y - p.y);
+    if (d > 13) continue;
+    const da = Math.abs(angDiff(a0, Math.atan2(z.y - p.y, z.x - p.x)));
+    if (da < bd) { bd = da; best = z; }
+  }
+  if (!best) return dir;
+  const a1 = Math.atan2(best.y - p.y, best.x - p.x), a = a0 + angDiff(a0, a1) * 0.8;
+  return [Math.cos(a), Math.sin(a)];
+}
+function buildInput(edges) {
+  const mv = inMove(), w = r3ScreenDir(mv.x, mv.y);
+  let aim = null, fire = false;
+  const st = inAimStick();
+  if (st) {
+    aim = aimAssist(r3ScreenDir(st.x, st.y));
+    fire = st.mag > FIRE_AT;
+  } else if (IN.mouse.active) {
+    const gp = r3MouseGround(IN.mouse.x, IN.mouse.y);
+    if (gp) { const dx = gp.x - G.p.x, dy = gp.y - G.p.y, d = Math.hypot(dx, dy); if (d > 0.3) aim = [dx / d, dy / d]; }
+    fire = IN.mouse.down || !!IN.keys[' '];
+  }
+  return { mx: w[0], my: w[1], aim, fire, reload: edges.reload, heal: edges.heal };
+}
+
+function handleEvent(e) {
+  const p = G.p;
+  const near = (x, y, r = 16) => clamp(1 - Math.hypot(x - p.x, y - p.y) / r, 0, 1);
+  r3Event(e);
+  switch (e.t) {
+    case 'shot': sfx('shot'); break;
+    case 'empty': sfx('empty'); uiBanner('Keine Munition!', '', 1.2); break;
+    case 'reload': sfx('reload'); break;
+    case 'reloadDone': sfx('reloadDone'); break;
+    case 'hit': sfx(e.head ? 'head' : 'hit', 0.9); if (e.head) uiFloat(e.x, e.y, 2.1, 'Kopfschuss!', '#ffd24a'); break;
+    case 'kill': sfx('kill', 0.8); break;
+    case 'hurt': sfx('hurt'); UI.hurt = 0.7; if (navigator.vibrate) navigator.vibrate(40); break;
+    case 'alert': sfx(e.z.type === 'brute' ? 'brute' : 'alert', near(e.z.x, e.z.y)); break;
+    case 'groan': sfx(e.z.type === 'brute' ? 'brute' : 'groan', near(e.z.x, e.z.y, 14) * 0.8); break;
+    case 'rise': sfx('rise', near(e.z.x, e.z.y)); break;
+    case 'pickup':
+      if (e.kind === 'ammo') { sfx('ammo'); uiFloat(e.x, e.y, 0.8, `+${e.n} Munition`, '#ffc060'); }
+      else if (e.kind === 'bandage') { sfx('pickup'); uiFloat(e.x, e.y, 0.8, '+1 Verband', '#ff8a8a'); }
+      else { sfx('key'); }
+      break;
+    case 'alarm':
+      sfx('alarm');
+      uiBanner('<b>🔑 Schlüsselkarte!</b><br><span>ALARM – der Ausgang ist offen. Lauf!</span>', 'alarm', 4);
+      break;
+    case 'heal': sfx('heal'); uiFloat(p.x, p.y, 2.0, `+${BANDAGE_HEAL} ❤`, '#7dff8a'); break;
+    case 'fullHp': uiBanner('Du bist nicht verletzt', '', 1.2); break;
+    case 'noBandage': uiBanner('Kein Verband', '', 1.2); break;
+    case 'locked': sfx('locked'); uiBanner('🔒 Verschlossen – finde zuerst die Schlüsselkarte', '', 2.4); break;
+    case 'win': sfx('win'); levelWon(); break;
+    case 'dead': sfx('dead'); M.deadT = 1.6; break;
+  }
+}
+
+function levelWon() {
+  const r = M.run, s = G.stats, p = G.p;
+  r.kills += s.kills; r.time += G.t;
+  const acc = s.shots ? Math.round(s.hits / s.shots * 100) : 0;
+  const m = Math.floor(G.t / 60), sec = Math.floor(G.t % 60);
+  $('winStats').innerHTML = `
+    <span>Zeit</span><b>${m}:${String(sec).padStart(2, '0')}</b>
+    <span>Zombies erledigt</span><b>${s.kills}</b>
+    <span>Treffsicherheit</span><b>${acc} %</b>
+    <span>Kopfschüsse</span><b>${s.heads}</b>
+    <span>Schaden erlitten</span><b>${Math.round(s.dmgTaken)}</b>`;
+  $('winTitle').textContent = `Level ${r.level} geschafft!`;
+  r.carry = { hp: Math.min(p.maxHp, Math.round(p.hp) + 25), mag: p.mag, reserve: p.reserve, bandages: p.bandages };
+  r.level++;
+  $('winNext').textContent = `+25 Leben · weiter in Level ${r.level}`;
+  saveRun(); setBest(r.level - 1);
+  M.mode = 'won'; inReleaseSticks();
+  setTimeout(() => uiShow('winBox'), 500);
+}
+function died() {
+  const r = M.run;
+  setBest(r.level);
+  clearRun();
+  $('deadStats').innerHTML = `
+    <span>Erreicht</span><b>Level ${r.level}</b>
+    <span>Zombies insgesamt</span><b>${r.kills + G.stats.kills}</b>
+    <span>Rekord</span><b>Level ${bestLevel()}</b>`;
+  uiShow('deadBox');
+}
+
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min(0.05, (now - last) / 1000);
+  last = now;
+  const edges = inTakeEdges();
+  if (edges.pause) pause(M.mode === 'play');
+  if (M.mode === 'play') {
+    simUpdate(dt, buildInput(edges));
+    for (const e of G.ev) handleEvent(e);
+    G.ev.length = 0;
+    if (M.deadT > 0) { M.deadT -= dt; if (M.deadT <= 0) { M.mode = 'dead'; died(); } }
+  } else if (M.mode === 'menu' && G.p) {
+    // Menü-Hintergrund: langsam umsehen
+    G.p.ang += dt * 0.35; computeView();
+    G.ev.length = 0;
+  }
+  r3Frame(dt, M.mode);
+  if (M.mode !== 'menu') uiHud(dt);
+  requestAnimationFrame(frame);
+}
+
+function boot() {
+  const cv = $('c');
+  r3Init(cv);
+  inInit(cv);
+  const tap = (id, fn) => $(id).addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); auInit(); sfx('click'); fn(); });
+  tap('bNew', newRun);
+  tap('bContinue', () => { M.run = loadRun(); if (M.run) startLevel(); else newRun(); });
+  tap('bQuality', () => { R3.quality = R3.quality === 'high' ? 'low' : 'high'; try { localStorage.setItem('la-quality', R3.quality); } catch (e) { } r3ApplyQuality(); $('bQuality').textContent = 'Grafik: ' + (R3.quality === 'high' ? 'Hoch' : 'Niedrig'); });
+  tap('bResume', () => pause(false));
+  tap('bMenu', () => { saveRun(); menu(); });
+  tap('bPause', () => pause(true));
+  tap('bNext', startLevel);
+  tap('bRetry', newRun);
+  tap('bDeadMenu', menu);
+  tap('bMute', () => { auMute(!AU.muted); $('bMute').textContent = AU.muted ? '🔇' : '🔊'; });
+  const hold = (id, fn) => $(id).addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); auInit(); fn(); });
+  hold('bReload', () => IN.reload = true);
+  hold('bHeal', () => IN.heal = true);
+  window.addEventListener('resize', r3Resize);
+  window.addEventListener('orientationchange', () => setTimeout(r3Resize, 300));
+  document.addEventListener('visibilitychange', () => { if (document.hidden) pause(true); });
+  menu();
+  requestAnimationFrame(t => { last = t; frame(t); });
+}
+boot();
