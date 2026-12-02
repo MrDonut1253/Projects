@@ -124,7 +124,7 @@
   <div id="touchHint"><span>◀ links ziehen: laufen</span><span>rechts ziehen: zielen · weit ziehen: schießen ▶</span></div>
 </div>
 <div id="banner"></div>
-<div id="version">Version 10 · 02.12.2026 11:04</div>
+<div id="version">Version 11 · 02.12.2026 11:08</div>
 
 <div class="overlay" id="menuBox">
   <div class="logo">LETZTER AUSGANG<small>ENTKOMME, SOLANGE DU KANNST</small></div>
@@ -1450,25 +1450,35 @@ const MATS = {};
 
 function visMat(m) { return m; }
 // Lampenlicht ist pro Vertex vorberechnet (Attribut emis) und wirkt wie zusätzliches Licht auf die Oberflächenfarbe
-const WALL_U = { uP: { value: new THREE.Vector2() }, uCD: { value: new THREE.Vector2(Math.SQRT1_2, Math.SQRT1_2) } };
-function bakedMat(walls) {
+// Durchblick: Wände (und hohe Möbelteile) zwischen Kamera und Figur werden in einem weichen
+// Kreis um die Figur durchsichtig. Nichts bewegt sich; Licht und Schatten bleiben unverändert.
+const CUT_U = {
+  uP: { value: new THREE.Vector2() }, uCD: { value: new THREE.Vector2(Math.SQRT1_2, Math.SQRT1_2) },
+  uPS: { value: new THREE.Vector2(-9999, -9999) }, uR: { value: 100 }
+};
+// mode: 'floor' | 'props' | 'walls'
+function bakedMat(mode) {
+  const cut = mode !== 'floor';
   const m = new THREE.MeshLambertMaterial({ vertexColors: true });
   m.onBeforeCompile = sh => {
-    let v = 'attribute vec3 emis;\nvarying vec3 vEmis;\n' + (walls ? 'attribute vec2 wc;\nuniform vec2 uP;\nuniform vec2 uCD;\n' : '') + sh.vertexShader;
-    v = v.replace('#include <begin_vertex>', `#include <begin_vertex>
-      vEmis = emis;` + (walls ? `
-      { vec2 rel = wc - uP; float al = dot( rel, uCD ); float pe = abs( rel.x * uCD.y - rel.y * uCD.x );
-        float f = smoothstep( 0.1, 0.5, al ) * ( 1.0 - smoothstep( 3.0, 3.6, al ) ) * ( 1.0 - smoothstep( 0.9, 1.4, pe - al * 0.2 ) );
-        if ( transformed.y > 0.31 ) transformed.y = mix( transformed.y, 0.3, f ); }` : ''));
-    sh.vertexShader = v;
-    if (walls) { sh.uniforms.uP = WALL_U.uP; sh.uniforms.uCD = WALL_U.uCD; }
-    sh.fragmentShader = 'varying vec3 vEmis;\n' + sh.fragmentShader.replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+    sh.vertexShader = 'attribute vec3 emis;\nvarying vec3 vEmis;\nvarying vec3 vWP;\n' + sh.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
+      vEmis = emis; vWP = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;`);
+    if (cut) Object.assign(sh.uniforms, CUT_U);
+    let f = 'varying vec3 vEmis;\nvarying vec3 vWP;\n' + (cut ? 'uniform vec2 uP;\nuniform vec2 uCD;\nuniform vec2 uPS;\nuniform float uR;\n' : '') + sh.fragmentShader;
+    if (cut) f = f.replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
+      { vec2 rel = vWP.xz - uP;
+        float front = smoothstep( 0.15, 0.7, dot( rel, uCD ) );          // nur was vor der Figur (Richtung Kamera) steht
+        float a = front * ( 1.0 - smoothstep( uR * 0.8, uR, length( gl_FragCoord.xy - uPS ) ) );
+        ${mode === 'props' ? 'a *= smoothstep( 0.9, 1.2, vWP.y );' : ''}   // bei Möbeln nur hohe Teile
+        float n = fract( 52.9829189 * fract( dot( gl_FragCoord.xy, vec2( 0.06711056, 0.00583715 ) ) ) );
+        if ( a > n ) discard; }`);
+    sh.fragmentShader = f.replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
       { // sichtbar = wird von Sichtkegel/Nahbereich direkt beleuchtet
         float irr = dot( reflectedLight.directDiffuse, vec3( 0.333 ) ) / max( dot( diffuseColor.rgb, vec3( 0.333 ) ), 0.03 );
         float seen = clamp( irr * ( vEmis.r > 3.0 ? 60.0 : 6.0 ), 0.0, 1.0 );   // Leuchtkörper: schon bei wenig Licht
         reflectedLight.indirectDiffuse += vEmis * diffuseColor.rgb * seen; }`);
   };
-  m.customProgramCacheKey = () => walls ? 'baked-walls' : 'baked';
+  m.customProgramCacheKey = () => 'baked-' + mode;
   return m;
 }
 // Lampen eines Raums leuchten nur Flächen in diesem Raum an (kein Licht durch Wände)
@@ -1943,7 +1953,7 @@ function r3BuildLevel(L) {
     else if (d.type === 'paper') { fg.flat(d.x, 0.008, d.y, 0.21, 0.29, '#d9d6cc', d.rot); fg.flat(d.x + 0.15, 0.009, d.y + 0.1, 0.21, 0.29, '#cfccc2', d.rot + 0.5); }
     else fg.box(d.x, 0.04, d.y, 0.12 * d.s + 0.06, 0.08, 0.1, PR.pick(['#7a7a7a', '#a33', '#556', '#8a7a5a', '#2d4d2d']), d.rot);
   }
-  const floor = new THREE.Mesh(bake(fg).build(), bakedMat(false));
+  const floor = new THREE.Mesh(bake(fg).build(), bakedMat('floor'));
   floor.receiveShadow = true; grp.add(floor);
 
   // Möbel
@@ -1956,11 +1966,11 @@ function r3BuildLevel(L) {
   // Türschwellen
   pg.at(0, 0, 0);
   for (const d of L.doors) (pg.tag = d.a, pg).box(d.x + 0.5, 0.01, d.y + 0.5, d.o === 'v' ? 0.3 : 1, 0.02, d.o === 'v' ? 1 : 0.3, '#2a2522');
-  const props = new THREE.Mesh(bake(pg).build(), bakedMat(false));
+  const props = new THREE.Mesh(bake(pg).build(), bakedMat('props'));
   props.castShadow = true; props.receiveShadow = true; grp.add(props);
 
-  // Wände: ein Mesh, Lampenlicht vorberechnet, Absenken vor der Figur im Shader
-  const wg = new GB(); wg.wc = [];
+  // Wände: ein Mesh, Lampenlicht vorberechnet, Durchblick vor der Figur im Shader
+  const wg = new GB();
   const wallBase = col(L.theme.wall), top = col('#1b1e24');
   const isWall = (x, y) => x < 0 || y < 0 || x >= W || y >= H || grid[y * W + x] === C_WALL;
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
@@ -1973,14 +1983,14 @@ function r3BuildLevel(L) {
       return roomAt(ax + 0.5, ay + 0.5);
     });
   }
-  // Leuchtkörper der Lampen (gehören zur Wand, damit sie beim Absenken mit verschwinden)
+  // Leuchtkörper der Lampen (gehören zur Wand)
   wg.tag = -3;
   for (const l of L.lamps) {
     if (l.side === 'n') { wg.cwc[0] = l.x; wg.cwc[1] = l.y - 0.5; wg.box(l.x, 2.02, l.y + 0.04, 0.7, 0.09, 0.08, l.color); }
     else { wg.cwc[0] = l.x - 0.5; wg.cwc[1] = l.y; wg.box(l.x + 0.04, 2.02, l.y, 0.08, 0.09, 0.7, l.color); }
   }
   wg.tag = -1;
-  const walls = new THREE.Mesh(bake(wg).build(), bakedMat(true));
+  const walls = new THREE.Mesh(bake(wg).build(), bakedMat('walls'));
   walls.castShadow = true; walls.receiveShadow = true;
   grp.add(walls);
 
@@ -2070,7 +2080,7 @@ function r3ScreenDir(sx, sy) {
   const c = Math.cos(R3.az), s = Math.sin(R3.az);
   return [sx * c + sy * s, -sx * s + sy * c];
 }
-const _ray = new THREE.Raycaster(), _v2 = new THREE.Vector2(), _plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -1.2), _v3 = new THREE.Vector3();
+const _ray = new THREE.Raycaster(), _v2 = new THREE.Vector2(), _v2b = new THREE.Vector2(), _plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -1.2), _v3 = new THREE.Vector3();
 function r3MouseGround(cx, cy) {
   _v2.set(cx / window.innerWidth * 2 - 1, -(cy / window.innerHeight) * 2 + 1);
   _ray.setFromCamera(_v2, R3.camera);
@@ -2220,9 +2230,15 @@ function r3Frame(dt, mode) {
   R3.partIM.count = n;
   if (n) { R3.partIM.instanceMatrix.needsUpdate = true; R3.partIM.instanceColor.needsUpdate = true; }
 
-  // Nur Wände zwischen Kamera und Figur werden abgesenkt (im Shader)
-  WALL_U.uP.value.set(p.x, p.y);
-  WALL_U.uCD.value.set(Math.sin(az), Math.cos(az));
+  // Durchblick: Mitte = Figur auf dem Bildschirm (in Pixeln des Zeichenpuffers, Ursprung unten links)
+  CUT_U.uP.value.set(p.x, p.y);
+  CUT_U.uCD.value.set(Math.sin(az), Math.cos(az));
+  {
+    _v3.set(p.x, 1.0, p.y).project(R3.camera);
+    const db = R3.renderer.getDrawingBufferSize(_v2b);
+    CUT_U.uPS.value.set((_v3.x + 1) / 2 * db.x, (_v3.y + 1) / 2 * db.y);
+    CUT_U.uR.value = db.y * 0.17;
+  }
 
   R3.renderer.render(R3.scene, R3.camera);
 }
