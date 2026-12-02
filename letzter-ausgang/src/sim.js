@@ -8,10 +8,10 @@
 const PISTOL = { name: 'Pistole', dmg: 34, mag: 12, cd: 0.19, reload: 1.25, range: 22, spread: 0.028, noise: 18 };
 const ZT = {
   walker: { hp: 100, speed: 1.3, wander: 0.45, dmg: 12, r: 0.3, sight: 7.5, scale: 1 },
-  runner: { hp: 65, speed: 2.95, wander: 0.6, dmg: 8, r: 0.28, sight: 9, scale: 0.95 },
+  runner: { hp: 65, speed: 2.65, wander: 0.6, dmg: 8, r: 0.28, sight: 9, scale: 0.95 },
   brute: { hp: 340, speed: 1.05, wander: 0.35, dmg: 26, r: 0.42, sight: 6.5, scale: 1.3 }
 };
-const P_SPEED = 3.3, P_R = 0.28, MAX_RESERVE = 120, MAX_BANDAGES = 5, BANDAGE_HEAL = 35;
+const P_SPEED = 2.7, P_R = 0.28, MAX_RESERVE = 120, MAX_BANDAGES = 5, BANDAGE_HEAL = 35;
 
 const G = {
   L: null, levelNo: 1, p: null, zs: [], loot: [], ev: [], t: 0, state: 'idle',
@@ -278,41 +278,29 @@ function updatePlayer(dt, inp) {
   p.fireCd -= dt; p.hurtT -= dt; p.shotT += dt;
   p.bloom = Math.max(0, p.bloom - dt * 0.22);
   // Bewegung (beim Nachladen etwas langsamer)
-  const sp = P_SPEED * (p.reloadT > 0 ? 0.82 : 1);
+  // rückwärts (gegen die Blickrichtung) langsamer
+  const mvl = Math.hypot(inp.mx, inp.my);
+  const fwd = mvl > 0.01 ? (inp.mx * Math.cos(p.ang) + inp.my * Math.sin(p.ang)) / mvl : 1;
+  const sp = P_SPEED * (p.reloadT > 0 ? 0.85 : 1) * (0.72 + 0.28 * Math.max(0, fwd));
   const tvx = inp.mx * sp, tvy = inp.my * sp, k = Math.min(1, dt * 14);
   p.vx += (tvx - p.vx) * k; p.vy += (tvy - p.vy) * k;
   moveEnt(p, p.vx, p.vy, dt, P_R);
-  // Blickrichtung (= Taschenlampe, Sichtkegel, Schussrichtung) – ruhig statt hektisch
+  // Blickrichtung (= Waffe, Sichtkegel): Figur hält die Waffe immer im Anschlag.
+  // Ziel: rechter Stick / Maus, sonst Laufrichtung. Gedreht wird sofort, aber mit begrenzter
+  // Geschwindigkeit (halbe Umdrehung ≈ 0,4 s), kleine Korrekturen fast ohne Verzögerung.
   p.aiming = !!inp.aim;
-  p.aimHold = Math.max(0, (p.aimHold || 0) - dt);
-  const moving = Math.hypot(inp.mx, inp.my) > 0.3;
-  if (moving) {
-    const ma = Math.atan2(inp.my, inp.mx);
-    p.walkAng = p.walkAng === undefined ? ma : p.walkAng + angDiff(p.walkAng, ma) * Math.min(1, dt * 6);
+  const moving = Math.hypot(inp.mx, inp.my) > 0.2;
+  let target = null;
+  if (inp.aim) target = Math.atan2(inp.aim[1], inp.aim[0]);
+  else if (moving) target = Math.atan2(inp.my, inp.mx);
+  if (target !== null) {
+    const err = angDiff(p.ang, target), a = Math.abs(err);
+    if (inp.aim && !inp.aimSoft) p.ang = target;                 // Maus: exakt
+    else if (a > (inp.aimSoft ? 0.04 : 0.01)) {                   // winziges Daumenzittern ignorieren
+      const rate = Math.min(8, 3 + a * 10);
+      p.ang += Math.sign(err) * Math.min(a, rate * dt);
+    }
   }
-  if (inp.aim) {
-    const target = Math.atan2(inp.aim[1], inp.aim[0]), err = angDiff(p.ang, target);
-    if (!inp.aimSoft) p.ang = target;                       // Maus: exakt
-    else {
-      // Touch: kleine Wackler (< ~7°) ignorieren, größere Bewegungen schnell umsetzen
-      const DEAD = 0.12, ex = Math.abs(err) - DEAD;
-      if (ex > 0) p.ang += Math.sign(err) * ex * Math.min(1, dt * 22);
-    }
-    p.aimHold = 1.2;            // nach dem Zielen bleibt die Richtung erst einmal stehen
-    p.turnT = 0; p.turning = false;
-  } else if (moving && p.aimHold <= 0) {
-    // Laufen dreht die Lampe nur bei einem echten Richtungswechsel (~0,45 s deutlich anders)
-    const err = angDiff(p.ang, p.walkAng);
-    if (!p.turning) {
-      p.turnT = Math.abs(err) > 0.55 ? (p.turnT || 0) + dt : 0;
-      if (p.turnT > 0.45) p.turning = true;
-    }
-    if (p.turning) {
-      const step = Math.min(Math.abs(err), (1.5 + Math.abs(err) * 5) * dt);
-      p.ang += Math.sign(err) * step;
-      if (Math.abs(err) < 0.04) { p.turning = false; p.turnT = 0; }
-    }
-  } else { p.turnT = 0; p.turning = false; }
   p.ang = Math.atan2(Math.sin(p.ang), Math.cos(p.ang));
   // Nachladen
   if (p.reloadT > 0) {

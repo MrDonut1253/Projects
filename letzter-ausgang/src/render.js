@@ -682,7 +682,7 @@ function r3Frame(dt, mode) {
   pm.root.position.set(p.x, 0, p.y);
   pm.root.rotation.y = Math.atan2(Math.cos(p.ang), Math.sin(p.ang));
   animHuman(pm, spd, dt, 0.7);
-  const aimPose = p.aiming || p.shotT < 0.6;
+  const aimPose = true;   // Waffe immer im Anschlag
   const kick = p.shotT < 0.1 ? (0.1 - p.shotT) * 3 : 0;
   pm.armR.rotation.x = aimPose ? -Math.PI / 2 - kick : Math.sin(pm.phase) * 0.5 * Math.min(1, spd);
   pm.armR.rotation.z = aimPose ? -0.12 : 0;
