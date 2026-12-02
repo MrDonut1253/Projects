@@ -2,8 +2,10 @@
    Grafik (three.js) – liest nur G, verändert die Logik nicht
    ---------------------------------------------------------
    · Low-Poly: alles aus Quadern/Zylindern, zu wenigen Meshes verschmolzen
-   · Licht: dunkelblaues Grundlicht, warme Lampeninseln (vorberechnet, nur im
-     eigenen Raum) und die Taschenlampe mit Schatten
+   · Sicht wie in Project Zomboid: Die Augen der Figur sind eine Lichtquelle mit
+     Schatten (Kegel nach vorne + kleiner Kreis rundherum). Nur was die Figur
+     sehen kann, ist hell; alles andere liegt in dunkelblauem Schatten.
+     Lampenlicht (vorberechnet) erscheint nur dort, wo man gerade hinsieht.
    · Nur Wände zwischen Kamera und Figur werden abgesenkt
    ========================================================= */
 const WALL_H = 2.3, WALL_LOW = 0.3;
@@ -34,7 +36,10 @@ function bakedMat(walls) {
     sh.vertexShader = v;
     if (walls) { sh.uniforms.uP = WALL_U.uP; sh.uniforms.uCD = WALL_U.uCD; }
     sh.fragmentShader = 'varying vec3 vEmis;\n' + sh.fragmentShader.replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
-      reflectedLight.indirectDiffuse += vEmis * diffuseColor.rgb;`);
+      { // sichtbar = wird von Sichtkegel/Nahbereich direkt beleuchtet
+        float irr = dot( reflectedLight.directDiffuse, vec3( 0.333 ) ) / max( dot( diffuseColor.rgb, vec3( 0.333 ) ), 0.03 );
+        float seen = clamp( irr * ( vEmis.r > 3.0 ? 60.0 : 6.0 ), 0.0, 1.0 );   // Leuchtkörper: schon bei wenig Licht
+        reflectedLight.indirectDiffuse += vEmis * diffuseColor.rgb * seen; }`);
   };
   m.customProgramCacheKey = () => walls ? 'baked-walls' : 'baked';
   return m;
@@ -354,7 +359,7 @@ function zombieModel(z) {
   if (z.type === 'brute') o = { skin: '#8a7f8f', shirt: '#4a3a3a', pants: '#2a2a2e', scale: 1.28, wide: 1.35, eyes: '#ff6a2a' };
   else if (z.type === 'runner') o = { skin: '#b0a58f', shirt: '#7a2a2a', pants: pk(Z_PANTS), scale: 0.95, wide: 0.85, eyes: '#ffdd44' };
   else o = { skin: pk(Z_SKIN), shirt: G.L.themeId === 'klinik' && Math.random() < 0.5 ? '#9fb3bf' : pk(Z_SHIRT), pants: pk(Z_PANTS), hair: Math.random() < 0.6 ? pk(['#2a221c', '#4a3a2a', '#777', '#1a1a1a']) : null, eyes: '#ff4a3a' };
-  o.shadow = false; o.ghost = '#4a120e';   // Zombies werfen keinen Schatten, sonst verdeckt der vorderste die ganze Horde
+  o.shadow = false;   // Zombies werfen keinen Schatten, sonst verdeckt der vorderste die ganze Horde
   const m = makeHuman(o);
   m.armL.rotation.x = m.armR.rotation.x = -1.3;
   m.armL.rotation.z = 0.1; m.armR.rotation.z = -0.1;
@@ -392,17 +397,22 @@ function r3Init(canvas) {
   try { R3.quality = localStorage.getItem('la-quality') || 'high'; } catch (e) { }
   const r = R3.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
   r.shadowMap.enabled = true;
-  r.shadowMap.type = THREE.PCFShadowMap;
+  r.shadowMap.type = THREE.PCFSoftShadowMap;
   r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.1;
   const scene = R3.scene = new THREE.Scene();
   scene.background = new THREE.Color('#000000');
   R3.camera = new THREE.PerspectiveCamera(36, 1, 0.5, 150);
-  R3.hemi = new THREE.HemisphereLight('#5f73a8', '#171b28', 0.95);   // dunkelblaues Grundlicht
+  R3.hemi = new THREE.HemisphereLight('#4f62a0', '#11141f', 0.42);   // was man nicht sieht: dunkelblauer Schatten
   scene.add(R3.hemi);
   // Taschenlampe
-  const fl = R3.flash = new THREE.SpotLight('#fff3dc', 40, 26, 0.55, 0.4, 1.2);
+  // Sichtkegel + Taschenlampe in einem: breiter Kegel, in der Mitte heller
+  const fl = R3.flash = new THREE.SpotLight('#fff1dc', 26, VIEW_R + 2, VIEW_HALF, 0.6, 0.85);
   fl.castShadow = true; fl.shadow.camera.near = 0.15; fl.shadow.camera.far = 25; fl.shadow.bias = -0.0005; fl.shadow.normalBias = 0.02;
   scene.add(fl, fl.target);
+  // Nahbereich rundherum (man merkt, was direkt hinter einem ist) – ebenfalls mit Schatten
+  const nr = R3.nearLight = new THREE.PointLight('#d6dcff', 5, NEAR_R + 0.8, 1.0);
+  nr.castShadow = true; nr.shadow.mapSize.set(256, 256); nr.shadow.camera.near = 0.1; nr.shadow.camera.far = NEAR_R + 0.8; nr.shadow.bias = -0.002;
+  scene.add(nr);
   // Effekte
   const trMat = () => new THREE.MeshBasicMaterial({ color: '#ffcf70', transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending });
   for (let i = 0; i < 10; i++) { const m = new THREE.Mesh(gBox(1, 1, 1), trMat()); m.visible = false; scene.add(m); R3.tracers.push({ m, t: 0 }); }
@@ -561,7 +571,7 @@ function r3BuildLevel(L) {
   const sign = new THREE.Mesh(new THREE.PlaneGeometry(0.8, 0.28), visMat(new THREE.MeshBasicMaterial({ map: textTex('AUSGANG', '#0d7a2c', '#ffffff') })));
   sign.position.set(0, 2.36, 0.52); eg.add(sign);
   grp.add(eg);
-  R3.exitObj = { g: eg, door, bar, open: 0 };
+  R3.exitObj = { g: eg, door, bar, sign, open: 0 };
 
   // Beute
   for (const l of G.loot) {
@@ -684,9 +694,10 @@ function r3Frame(dt, mode) {
 
   // Taschenlampe & Lichter
   const ca = Math.cos(p.ang), sa = Math.sin(p.ang);
-  R3.flash.position.set(p.x + ca * 0.45, 1.35, p.y + sa * 0.45);
-  R3.flash.target.position.set(p.x + ca * 7, 0.2, p.y + sa * 7);
-  R3.flash.intensity = p.dead ? 0 : 40;
+  R3.flash.position.set(p.x + ca * 0.3, 1.55, p.y + sa * 0.3);
+  R3.flash.target.position.set(p.x + ca * 8, 0.0, p.y + sa * 8);
+  R3.flash.intensity = p.dead ? 6 : 26;
+  R3.nearLight.position.set(p.x, 1.5, p.y);
   R3.flashT -= dt;
   R3.flashSprite.material.opacity = R3.flashT > 0 ? 0.9 : 0;
 
@@ -695,6 +706,7 @@ function r3Frame(dt, mode) {
   eo.open += ((p.hasKey ? 1 : 0) - eo.open) * Math.min(1, dt * 3);
   eo.door.position.x = eo.open * 0.75; eo.bar.position.x = eo.open * 0.75;
   eo.door.material = p.hasKey ? matL('#1f7a36') : matL('#7a1f1a');
+  eo.sign.visible = simCanSee(L.exit.ix + 0.5, L.exit.iy + 0.5);   // leuchtendes Schild nur, wenn man es sieht
 
   // Beute
   for (const l of G.loot) {
