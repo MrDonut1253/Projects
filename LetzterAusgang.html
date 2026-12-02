@@ -124,7 +124,7 @@
   <div id="touchHint"><span>◀ links ziehen: laufen</span><span>rechts ziehen: zielen · weit ziehen: schießen ▶</span></div>
 </div>
 <div id="banner"></div>
-<div id="version">Version 7 · 02.12.2026 10:50</div>
+<div id="version">Version 8 · 02.12.2026 10:55</div>
 
 <div class="overlay" id="menuBox">
   <div class="logo">LETZTER AUSGANG<small>ENTKOMME, SOLANGE DU KANNST</small></div>
@@ -1441,8 +1441,8 @@ function inTakeEdges() {
    Grafik (three.js) – liest nur G, verändert die Logik nicht
    ---------------------------------------------------------
    · Low-Poly: alles aus Quadern/Zylindern, zu wenigen Meshes verschmolzen
-   · Licht: NUR die Taschenlampe (mit Schatten, daher dunkel hinter Wänden).
-     Sonst ist alles dunkel.
+   · Licht: dunkelblaues Grundlicht, warme Lampeninseln (vorberechnet, nur im
+     eigenen Raum) und die Taschenlampe mit Schatten
    · Nur Wände zwischen Kamera und Figur werden abgesenkt
    ========================================================= */
 const WALL_H = 2.3, WALL_LOW = 0.3;
@@ -1459,6 +1459,53 @@ const col = hex => typeof hex !== 'string' ? hex : COLS[hex] || (COLS[hex] = new
 const MATS = {};
 
 function visMat(m) { return m; }
+// Lampenlicht ist pro Vertex vorberechnet (Attribut emis) und wirkt wie zusätzliches Licht auf die Oberflächenfarbe
+const WALL_U = { uP: { value: new THREE.Vector2() }, uCD: { value: new THREE.Vector2(Math.SQRT1_2, Math.SQRT1_2) } };
+function bakedMat(walls) {
+  const m = new THREE.MeshLambertMaterial({ vertexColors: true });
+  m.onBeforeCompile = sh => {
+    let v = 'attribute vec3 emis;\nvarying vec3 vEmis;\n' + (walls ? 'attribute vec2 wc;\nuniform vec2 uP;\nuniform vec2 uCD;\n' : '') + sh.vertexShader;
+    v = v.replace('#include <begin_vertex>', `#include <begin_vertex>
+      vEmis = emis;` + (walls ? `
+      { vec2 rel = wc - uP; float al = dot( rel, uCD ); float pe = abs( rel.x * uCD.y - rel.y * uCD.x );
+        float f = smoothstep( 0.1, 0.5, al ) * ( 1.0 - smoothstep( 3.0, 3.6, al ) ) * ( 1.0 - smoothstep( 0.9, 1.4, pe - al * 0.2 ) );
+        if ( transformed.y > 0.31 ) transformed.y = mix( transformed.y, 0.3, f ); }` : ''));
+    sh.vertexShader = v;
+    if (walls) { sh.uniforms.uP = WALL_U.uP; sh.uniforms.uCD = WALL_U.uCD; }
+    sh.fragmentShader = 'varying vec3 vEmis;\n' + sh.fragmentShader.replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+      reflectedLight.indirectDiffuse += vEmis * diffuseColor.rgb;`);
+  };
+  m.customProgramCacheKey = () => walls ? 'baked-walls' : 'baked';
+  return m;
+}
+// Lampen eines Raums leuchten nur Flächen in diesem Raum an (kein Licht durch Wände)
+function makeBaker(L) {
+  const byRoom = new Map();
+  const add = (room, x, y, z, hex, I) => { if (!byRoom.has(room)) byRoom.set(room, []); byRoom.get(room).push({ x, y, z, c: col(hex), I }); };
+  for (const l of L.lamps) add(l.room, l.side === 'n' ? l.x : l.x + 0.9, 2.15, l.side === 'n' ? l.y + 0.9 : l.y, l.color, 2.2);
+  const ex = L.exit;
+  add(L.exitRoom, ex.ix + 0.5, 1.6, ex.iy + 0.5, '#3dff7a', 1.2);
+  return gb => {
+    const n = gb.tags.length, e = new Float32Array(n * 3), P = gb.pos, N = gb.nor;
+    for (let i = 0; i < n; i++) {
+      const tg = gb.tags[i];
+      if (tg === -3) { e[i * 3] = e[i * 3 + 1] = e[i * 3 + 2] = 6; continue; }   // Leuchtkörper
+      const ls = byRoom.get(tg);
+      if (!ls) continue;
+      const x = P[i * 3], y = P[i * 3 + 1], z = P[i * 3 + 2];
+      for (const l of ls) {
+        const dx = l.x - x, dy = l.y - y, dz = l.z - z, d = Math.hypot(dx, dy, dz);
+        if (d > 7.5) continue;
+        const ndl = Math.max(0, (dx * N[i * 3] + dy * N[i * 3 + 1] + dz * N[i * 3 + 2]) / (d || 1));
+        const t = clamp((d - 4.5) / 3, 0, 1), fade = 1 - t * t * (3 - 2 * t);
+        const f = l.I * (0.25 + 0.75 * ndl) / (1 + (d / 2.0) ** 2) * fade;
+        e[i * 3] += l.c.r * f; e[i * 3 + 1] += l.c.g * f; e[i * 3 + 2] += l.c.b * f;
+      }
+    }
+    gb.emis = e;
+    return gb;
+  };
+}
 function matL(hex) { return MATS['l' + hex] || (MATS['l' + hex] = visMat(new THREE.MeshLambertMaterial({ color: hex }))); }
 function matB(hex) { return MATS['b' + hex] || (MATS['b' + hex] = visMat(new THREE.MeshBasicMaterial({ color: hex }))); }
 
@@ -1477,13 +1524,29 @@ const BOX_FACES = (() => {
   return F;
 })();
 class GB {
-  constructor() { this.pos = []; this.nor = []; this.col = []; this.at(0, 0, 0); }
+  constructor() { this.pos = []; this.nor = []; this.col = []; this.tags = []; this.tag = -1; this.wc = null; this.cwc = [0, 0]; this.emis = null; this.at(0, 0, 0); }
   at(ox, oz, rot = 0, oy = 0) { this.ox = ox; this.oz = oz; this.oy = oy; this.rc = Math.cos(rot); this.rs = Math.sin(rot); return this; }
   _push(lx, ly, lz, nx, ny, nz, c) {
     const C = this.rc, S = this.rs;
     this.pos.push(this.ox + lx * C + lz * S, this.oy + ly, this.oz - lx * S + lz * C);
     this.nor.push(nx * C + nz * S, ny, -nx * S + nz * C);
     this.col.push(c.r, c.g, c.b);
+    this.tags.push(this.tag);
+    if (this.wc) this.wc.push(this.cwc[0], this.cwc[1]);
+  }
+  // Wandblock einer Zelle: nur Flächen, die man sehen kann; tagFor(nx, nz) liefert den Raum vor der Fläche (oder null = weglassen)
+  wallCell(x, z, h, c, ct, tagFor) {
+    this.cwc[0] = x; this.cwc[1] = z;
+    for (const f of BOX_FACES) {
+      if (f.n[1] < 0) continue;
+      const tg = f.top ? -1 : tagFor(f.n[0], f.n[2]);
+      if (tg === null) continue;
+      this.tag = tg;
+      const P = f.cs.map(([a, b, d]) => [x + a * 0.5, h / 2 + b * h / 2, z + d * 0.5]);
+      for (const k of [0, 1, 2, 0, 2, 3]) this._push(P[k][0], P[k][1], P[k][2], f.n[0], f.n[1], f.n[2], f.top ? ct : c);
+    }
+    this.tag = -1;
+    return this;
   }
   // Quader: Mitte (x,y,z), Größe (sx,sy,sz), eigene Drehung yaw; optional andere Farbe oben
   box(x, y, z, sx, sy, sz, hex, yaw = 0, topHex = null) {
@@ -1520,6 +1583,8 @@ class GB {
     g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));
     g.setAttribute('normal', new THREE.Float32BufferAttribute(this.nor, 3));
     g.setAttribute('color', new THREE.Float32BufferAttribute(this.col, 3));
+    if (this.emis) g.setAttribute('emis', new THREE.BufferAttribute(this.emis, 3));
+    if (this.wc) g.setAttribute('wc', new THREE.Float32BufferAttribute(this.wc, 2));
     g.computeBoundingSphere();
     return g;
   }
@@ -1728,7 +1793,7 @@ function zombieModel(z) {
   if (z.type === 'brute') o = { skin: '#8a7f8f', shirt: '#4a3a3a', pants: '#2a2a2e', scale: 1.28, wide: 1.35, eyes: '#ff6a2a' };
   else if (z.type === 'runner') o = { skin: '#b0a58f', shirt: '#7a2a2a', pants: pk(Z_PANTS), scale: 0.95, wide: 0.85, eyes: '#ffdd44' };
   else o = { skin: pk(Z_SKIN), shirt: G.L.themeId === 'klinik' && Math.random() < 0.5 ? '#9fb3bf' : pk(Z_SHIRT), pants: pk(Z_PANTS), hair: Math.random() < 0.6 ? pk(['#2a221c', '#4a3a2a', '#777', '#1a1a1a']) : null, eyes: '#ff4a3a' };
-  o.shadow = false; o.ghost = '#7a1c16';   // Zombies werfen keinen Schatten, sonst verdeckt der vorderste die ganze Horde
+  o.shadow = false; o.ghost = '#4a120e';   // Zombies werfen keinen Schatten, sonst verdeckt der vorderste die ganze Horde
   const m = makeHuman(o);
   m.armL.rotation.x = m.armR.rotation.x = -1.3;
   m.armL.rotation.z = 0.1; m.armR.rotation.z = -0.1;
@@ -1771,6 +1836,8 @@ function r3Init(canvas) {
   const scene = R3.scene = new THREE.Scene();
   scene.background = new THREE.Color('#000000');
   R3.camera = new THREE.PerspectiveCamera(36, 1, 0.5, 150);
+  R3.hemi = new THREE.HemisphereLight('#5f73a8', '#171b28', 0.95);   // dunkelblaues Grundlicht
+  scene.add(R3.hemi);
   // Taschenlampe
   const fl = R3.flash = new THREE.SpotLight('#fff3dc', 40, 26, 0.55, 0.4, 1.2);
   fl.castShadow = true; fl.shadow.camera.near = 0.15; fl.shadow.camera.far = 25; fl.shadow.bias = -0.0005; fl.shadow.normalBias = 0.02;
@@ -1841,6 +1908,14 @@ function r3BuildLevel(L) {
   R3.scene.add(grp);
   const { W, H, grid, room } = L;
   const PR = makeRng(L.seed ^ 0x5bd1e995);
+  const bake = makeBaker(L);
+  const roomAt = (x, y) => {
+    const i = Math.floor(y) * W + Math.floor(x);
+    let r = room[i];
+    if (r === -2) r = room[i - 1] >= 0 ? room[i - 1] : room[i - W] >= 0 ? room[i - W] : room[i + 1] >= 0 ? room[i + 1] : room[i + W];
+    if (grid[i] === C_EXIT) r = L.exitRoom;
+    return r;
+  };
 
   // Boden
   const fg = new GB();
@@ -1857,49 +1932,59 @@ function r3BuildLevel(L) {
     if (tiles) k *= (x + y) % 2 ? 1.08 : 0.92;
     if (room[i] === -2) k *= 0.75;
     base.multiplyScalar(k);
+    fg.tag = rid;
     fg.flat(x + 0.5, 0, y + 0.5, 1, 1, base);
     // Fugen
     if (!tiles && rid >= 0) fg.flat(x + 0.5, 0.002, y + 0.02, 1, 0.03, '#2a2d31');
   }
   // Deko auf dem Boden
   for (const d of L.decor) {
+    fg.tag = roomAt(d.x, d.y);
     if (d.type === 'blood') { fg.flat(d.x, 0.006, d.y, 0.6 * d.s, 0.4 * d.s, '#4a0707', d.rot); fg.flat(d.x + 0.2 * d.s, 0.007, d.y + 0.1, 0.3 * d.s, 0.25 * d.s, '#5c0a0a', d.rot + 0.7); }
     else if (d.type === 'stain') fg.flat(d.x, 0.005, d.y, 0.9 * d.s, 0.7 * d.s, '#2b261f', d.rot);
     else if (d.type === 'paper') { fg.flat(d.x, 0.008, d.y, 0.21, 0.29, '#d9d6cc', d.rot); fg.flat(d.x + 0.15, 0.009, d.y + 0.1, 0.21, 0.29, '#cfccc2', d.rot + 0.5); }
     else fg.box(d.x, 0.04, d.y, 0.12 * d.s + 0.06, 0.08, 0.1, PR.pick(['#7a7a7a', '#a33', '#556', '#8a7a5a', '#2d4d2d']), d.rot);
   }
-  const floor = new THREE.Mesh(fg.build(), visMat(new THREE.MeshLambertMaterial({ vertexColors: true })));
+  const floor = new THREE.Mesh(bake(fg).build(), bakedMat(false));
   floor.receiveShadow = true; grp.add(floor);
 
   // Möbel
   const pg = new GB();
   for (const p of L.props) {
     const def = PROP_DEFS[p.type];
-    pg.at(p.cx, p.cy, p.rot);
+    pg.at(p.cx, p.cy, p.rot); pg.tag = p.room;
     PROP_BUILD[p.type](pg, def.w, def.h, makeRng(Math.floor(p.v * 4294967296)), L.themeId);
   }
   // Türschwellen
   pg.at(0, 0, 0);
-  for (const d of L.doors) pg.box(d.x + 0.5, 0.01, d.y + 0.5, d.o === 'v' ? 0.3 : 1, 0.02, d.o === 'v' ? 1 : 0.3, '#2a2522');
-  const props = new THREE.Mesh(pg.build(), visMat(new THREE.MeshLambertMaterial({ vertexColors: true })));
+  for (const d of L.doors) (pg.tag = d.a, pg).box(d.x + 0.5, 0.01, d.y + 0.5, d.o === 'v' ? 0.3 : 1, 0.02, d.o === 'v' ? 1 : 0.3, '#2a2522');
+  const props = new THREE.Mesh(bake(pg).build(), bakedMat(false));
   props.castShadow = true; props.receiveShadow = true; grp.add(props);
 
-  // Wände (Instanzen)
-  const wg = new GB();
-  wg.box(0, 0.5, 0, 1, 1, 1, '#ffffff', 0, '#1d2026');
-  wg.box(0, 0.06, 0, 1.02, 0.12, 1.02, '#55585e', 0, '#1d2026');   // Fußleiste
-  const cells = [];
-  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (grid[y * W + x] === C_WALL) cells.push({ x, y, h: WALL_H, t: WALL_H });
-  const wim = new THREE.InstancedMesh(wg.build(), visMat(new THREE.MeshLambertMaterial({ vertexColors: true, color: L.theme.wall })), cells.length);
-  const m4 = new THREE.Matrix4();
-  cells.forEach((c, i) => {
-    m4.makeScale(1, c.h, 1).setPosition(c.x + 0.5, 0, c.y + 0.5);
-    wim.setMatrixAt(i, m4);
-    wim.setColorAt(i, new THREE.Color().setScalar(1 + PR.float(-0.04, 0.04)));
-  });
-  wim.castShadow = true; wim.receiveShadow = true;
-  grp.add(wim);
-  R3.walls = wim; R3.wallCells = cells;
+  // Wände: ein Mesh, Lampenlicht vorberechnet, Absenken vor der Figur im Shader
+  const wg = new GB(); wg.wc = [];
+  const wallBase = col(L.theme.wall), top = col('#1b1e24');
+  const isWall = (x, y) => x < 0 || y < 0 || x >= W || y >= H || grid[y * W + x] === C_WALL;
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    if (grid[y * W + x] !== C_WALL) continue;
+    const c = wallBase.clone().multiplyScalar(1 + PR.float(-0.05, 0.05));
+    wg.wallCell(x + 0.5, y + 0.5, WALL_H, c, top, (nx, nz) => {
+      const ax = x + nx, ay = y + nz;
+      if (ax < 0 || ay < 0 || ax >= W || ay >= H) return -1;     // Außenseite
+      if (isWall(ax, ay)) return null;                               // verdeckt
+      return roomAt(ax + 0.5, ay + 0.5);
+    });
+  }
+  // Leuchtkörper der Lampen (gehören zur Wand, damit sie beim Absenken mit verschwinden)
+  wg.tag = -3;
+  for (const l of L.lamps) {
+    if (l.side === 'n') { wg.cwc[0] = l.x; wg.cwc[1] = l.y - 0.5; wg.box(l.x, 2.02, l.y + 0.04, 0.7, 0.09, 0.08, l.color); }
+    else { wg.cwc[0] = l.x - 0.5; wg.cwc[1] = l.y; wg.box(l.x + 0.04, 2.02, l.y, 0.08, 0.09, 0.7, l.color); }
+  }
+  wg.tag = -1;
+  const walls = new THREE.Mesh(bake(wg).build(), bakedMat(true));
+  walls.castShadow = true; walls.receiveShadow = true;
+  grp.add(walls);
 
   // Notausgang
   const ex = L.exit, eg = new THREE.Group();
@@ -1912,7 +1997,7 @@ function r3BuildLevel(L) {
   const door = new THREE.Mesh(gBox(0.8, 2.1, 0.08), matL('#7a1f1a'));
   door.position.set(0, 1.05, 0.3); eg.add(door);
   const bar = new THREE.Mesh(gBox(0.6, 0.06, 0.06), matL('#c8c8c8')); bar.position.set(0, 1.0, 0.37); eg.add(bar);
-  const sign = new THREE.Mesh(new THREE.PlaneGeometry(0.8, 0.28), visMat(new THREE.MeshLambertMaterial({ map: textTex('AUSGANG', '#0d7a2c', '#ffffff') })));
+  const sign = new THREE.Mesh(new THREE.PlaneGeometry(0.8, 0.28), visMat(new THREE.MeshBasicMaterial({ map: textTex('AUSGANG', '#0d7a2c', '#ffffff') })));
   sign.position.set(0, 2.36, 0.52); eg.add(sign);
   grp.add(eg);
   R3.exitObj = { g: eg, door, bar, open: 0 };
@@ -2135,22 +2220,9 @@ function r3Frame(dt, mode) {
   R3.partIM.count = n;
   if (n) { R3.partIM.instanceMatrix.needsUpdate = true; R3.partIM.instanceColor.needsUpdate = true; }
 
-  // Nur Wände absenken, die zwischen Kamera und Figur stehen (näher am Bildschirm als die Figur)
-  const cdx = Math.sin(az), cdz = Math.cos(az);
-  let changed = false;
-  const kk = Math.min(1, dt * 10);
-  R3.wallCells.forEach((c, i) => {
-    const vx = c.x + 0.5 - p.x, vz = c.y + 0.5 - p.y;
-    const along = vx * cdx + vz * cdz, perp = Math.abs(vx * cdz - vz * cdx);
-    c.t = along > 0.3 && along < 3.4 && perp < 1.15 + along * 0.2 ? WALL_LOW : WALL_H;
-    if (Math.abs(c.h - c.t) > 0.003) {
-      c.h += (c.t - c.h) * kk;
-      _m4.makeScale(1, c.h, 1).setPosition(c.x + 0.5, 0, c.y + 0.5);
-      R3.walls.setMatrixAt(i, _m4);
-      changed = true;
-    }
-  });
-  if (changed) R3.walls.instanceMatrix.needsUpdate = true;
+  // Nur Wände zwischen Kamera und Figur werden abgesenkt (im Shader)
+  WALL_U.uP.value.set(p.x, p.y);
+  WALL_U.uCD.value.set(Math.sin(az), Math.cos(az));
 
   R3.renderer.render(R3.scene, R3.camera);
 }
