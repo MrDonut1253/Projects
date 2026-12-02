@@ -69,7 +69,7 @@ function buildInput(edges) {
     if (gp) { const dx = gp.x - G.p.x, dy = gp.y - G.p.y, d = Math.hypot(dx, dy); if (d > 0.3) aim = [dx / d, dy / d]; }
     fire = IN.mouse.down || !!IN.keys[' '];
   }
-  return { mx: w[0], my: w[1], aim, fire, reload: edges.reload, heal: edges.heal };
+  return { mx: w[0], my: w[1], aim, aimSoft: !!st, fire, reload: edges.reload, heal: edges.heal };
 }
 
 function handleEvent(e) {

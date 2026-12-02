@@ -684,12 +684,10 @@ function r3Frame(dt, mode) {
   if (!L || !p) { R3.renderer.render(R3.scene, R3.camera); return; }
   const t = performance.now() / 1000;
 
-  // Kamera
-  const look = p.aiming ? 2.4 : 1.2;
-  const tlx = Math.cos(p.ang) * look, tlz = Math.sin(p.ang) * look;
-  const k = Math.min(1, dt * 6);
-  R3.cam.x += (p.x - R3.cam.x) * Math.min(1, dt * 9); R3.cam.z += (p.y - R3.cam.z) * Math.min(1, dt * 9);
-  R3.cam.lx += (tlx - R3.cam.lx) * k * 0.6; R3.cam.lz += (tlz - R3.cam.lz) * k * 0.6;
+  // Kamera: folgt ruhig der Figur, schaut nur leicht in Laufrichtung voraus (nicht in Blickrichtung)
+  const tlx = p.vx * 0.3, tlz = p.vy * 0.3, k = Math.min(1, dt * 1.8);
+  R3.cam.x += (p.x - R3.cam.x) * Math.min(1, dt * 8); R3.cam.z += (p.y - R3.cam.z) * Math.min(1, dt * 8);
+  R3.cam.lx += (tlx - R3.cam.lx) * k; R3.cam.lz += (tlz - R3.cam.lz) * k;
   const cx = R3.cam.x + R3.cam.lx, cz = R3.cam.z + R3.cam.lz;
   let shx = 0, shy = 0;
   if (R3.shake > 0) { R3.shake -= dt; const s = R3.shake * 0.6; shx = rnd(-s, s); shy = rnd(-s, s); }

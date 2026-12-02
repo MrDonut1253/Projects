@@ -282,10 +282,38 @@ function updatePlayer(dt, inp) {
   const tvx = inp.mx * sp, tvy = inp.my * sp, k = Math.min(1, dt * 14);
   p.vx += (tvx - p.vx) * k; p.vy += (tvy - p.vy) * k;
   moveEnt(p, p.vx, p.vy, dt, P_R);
-  // Blickrichtung
+  // Blickrichtung (= Taschenlampe, Sichtkegel, Schussrichtung) – ruhig statt hektisch
   p.aiming = !!inp.aim;
-  if (inp.aim) p.ang = Math.atan2(inp.aim[1], inp.aim[0]);
-  else if (Math.hypot(inp.mx, inp.my) > 0.2) p.ang += angDiff(p.ang, Math.atan2(inp.my, inp.mx)) * Math.min(1, dt * 10);
+  p.aimHold = Math.max(0, (p.aimHold || 0) - dt);
+  const moving = Math.hypot(inp.mx, inp.my) > 0.3;
+  if (moving) {
+    const ma = Math.atan2(inp.my, inp.mx);
+    p.walkAng = p.walkAng === undefined ? ma : p.walkAng + angDiff(p.walkAng, ma) * Math.min(1, dt * 6);
+  }
+  if (inp.aim) {
+    const target = Math.atan2(inp.aim[1], inp.aim[0]), err = angDiff(p.ang, target);
+    if (!inp.aimSoft) p.ang = target;                       // Maus: exakt
+    else {
+      // Touch: kleine Wackler (< ~7°) ignorieren, größere Bewegungen schnell umsetzen
+      const DEAD = 0.12, ex = Math.abs(err) - DEAD;
+      if (ex > 0) p.ang += Math.sign(err) * ex * Math.min(1, dt * 22);
+    }
+    p.aimHold = 1.2;            // nach dem Zielen bleibt die Richtung erst einmal stehen
+    p.turnT = 0; p.turning = false;
+  } else if (moving && p.aimHold <= 0) {
+    // Laufen dreht die Lampe nur bei einem echten Richtungswechsel (~0,45 s deutlich anders)
+    const err = angDiff(p.ang, p.walkAng);
+    if (!p.turning) {
+      p.turnT = Math.abs(err) > 0.55 ? (p.turnT || 0) + dt : 0;
+      if (p.turnT > 0.45) p.turning = true;
+    }
+    if (p.turning) {
+      const step = Math.min(Math.abs(err), (1.5 + Math.abs(err) * 5) * dt);
+      p.ang += Math.sign(err) * step;
+      if (Math.abs(err) < 0.04) { p.turning = false; p.turnT = 0; }
+    }
+  } else { p.turnT = 0; p.turning = false; }
+  p.ang = Math.atan2(Math.sin(p.ang), Math.cos(p.ang));
   // Nachladen
   if (p.reloadT > 0) {
     p.reloadT -= dt;

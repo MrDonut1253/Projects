@@ -961,10 +961,38 @@ function updatePlayer(dt, inp) {
   const tvx = inp.mx * sp, tvy = inp.my * sp, k = Math.min(1, dt * 14);
   p.vx += (tvx - p.vx) * k; p.vy += (tvy - p.vy) * k;
   moveEnt(p, p.vx, p.vy, dt, P_R);
-  // Blickrichtung
+  // Blickrichtung (= Taschenlampe, Sichtkegel, Schussrichtung) – ruhig statt hektisch
   p.aiming = !!inp.aim;
-  if (inp.aim) p.ang = Math.atan2(inp.aim[1], inp.aim[0]);
-  else if (Math.hypot(inp.mx, inp.my) > 0.2) p.ang += angDiff(p.ang, Math.atan2(inp.my, inp.mx)) * Math.min(1, dt * 10);
+  p.aimHold = Math.max(0, (p.aimHold || 0) - dt);
+  const moving = Math.hypot(inp.mx, inp.my) > 0.3;
+  if (moving) {
+    const ma = Math.atan2(inp.my, inp.mx);
+    p.walkAng = p.walkAng === undefined ? ma : p.walkAng + angDiff(p.walkAng, ma) * Math.min(1, dt * 6);
+  }
+  if (inp.aim) {
+    const target = Math.atan2(inp.aim[1], inp.aim[0]), err = angDiff(p.ang, target);
+    if (!inp.aimSoft) p.ang = target;                       // Maus: exakt
+    else {
+      // Touch: kleine Wackler (< ~7°) ignorieren, größere Bewegungen schnell umsetzen
+      const DEAD = 0.12, ex = Math.abs(err) - DEAD;
+      if (ex > 0) p.ang += Math.sign(err) * ex * Math.min(1, dt * 22);
+    }
+    p.aimHold = 1.2;            // nach dem Zielen bleibt die Richtung erst einmal stehen
+    p.turnT = 0; p.turning = false;
+  } else if (moving && p.aimHold <= 0) {
+    // Laufen dreht die Lampe nur bei einem echten Richtungswechsel (~0,45 s deutlich anders)
+    const err = angDiff(p.ang, p.walkAng);
+    if (!p.turning) {
+      p.turnT = Math.abs(err) > 0.55 ? (p.turnT || 0) + dt : 0;
+      if (p.turnT > 0.45) p.turning = true;
+    }
+    if (p.turning) {
+      const step = Math.min(Math.abs(err), (1.5 + Math.abs(err) * 5) * dt);
+      p.ang += Math.sign(err) * step;
+      if (Math.abs(err) < 0.04) { p.turning = false; p.turnT = 0; }
+    }
+  } else { p.turnT = 0; p.turning = false; }
+  p.ang = Math.atan2(Math.sin(p.ang), Math.cos(p.ang));
   // Nachladen
   if (p.reloadT > 0) {
     p.reloadT -= dt;
@@ -2092,12 +2120,10 @@ function r3Frame(dt, mode) {
   if (!L || !p) { R3.renderer.render(R3.scene, R3.camera); return; }
   const t = performance.now() / 1000;
 
-  // Kamera
-  const look = p.aiming ? 2.4 : 1.2;
-  const tlx = Math.cos(p.ang) * look, tlz = Math.sin(p.ang) * look;
-  const k = Math.min(1, dt * 6);
-  R3.cam.x += (p.x - R3.cam.x) * Math.min(1, dt * 9); R3.cam.z += (p.y - R3.cam.z) * Math.min(1, dt * 9);
-  R3.cam.lx += (tlx - R3.cam.lx) * k * 0.6; R3.cam.lz += (tlz - R3.cam.lz) * k * 0.6;
+  // Kamera: folgt ruhig der Figur, schaut nur leicht in Laufrichtung voraus (nicht in Blickrichtung)
+  const tlx = p.vx * 0.3, tlz = p.vy * 0.3, k = Math.min(1, dt * 1.8);
+  R3.cam.x += (p.x - R3.cam.x) * Math.min(1, dt * 8); R3.cam.z += (p.y - R3.cam.z) * Math.min(1, dt * 8);
+  R3.cam.lx += (tlx - R3.cam.lx) * k; R3.cam.lz += (tlz - R3.cam.lz) * k;
   const cx = R3.cam.x + R3.cam.lx, cz = R3.cam.z + R3.cam.lz;
   let shx = 0, shy = 0;
   if (R3.shake > 0) { R3.shake -= dt; const s = R3.shake * 0.6; shx = rnd(-s, s); shy = rnd(-s, s); }
@@ -2441,7 +2467,7 @@ function buildInput(edges) {
     if (gp) { const dx = gp.x - G.p.x, dy = gp.y - G.p.y, d = Math.hypot(dx, dy); if (d > 0.3) aim = [dx / d, dy / d]; }
     fire = IN.mouse.down || !!IN.keys[' '];
   }
-  return { mx: w[0], my: w[1], aim, fire, reload: edges.reload, heal: edges.heal };
+  return { mx: w[0], my: w[1], aim, aimSoft: !!st, fire, reload: edges.reload, heal: edges.heal };
 }
 
 function handleEvent(e) {
