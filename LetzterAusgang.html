@@ -141,7 +141,7 @@
   <div id="touchHint"><span>◀ links ziehen: laufen</span><span id="hintR">rechts ziehen: zielen · loslassen: Schuss ▶</span></div>
 </div>
 <div id="banner"></div>
-<div id="version">Version 21 · 09.12.2026 10:14</div>
+<div id="version">Version 22 · 09.12.2026 10:15</div>
 
 <div class="overlay" id="menuBox">
   <div class="logo">LETZTER AUSGANG<small>ENTKOMME, SOLANGE DU KANNST</small></div>
@@ -203,7 +203,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
 
 </script>
 <script>
-const GAME_VERSION = 21;
+const GAME_VERSION = 22;
 'use strict';
 /* ===== rng.js ===== */
 /* =========================================================
@@ -398,7 +398,7 @@ const PROP_DEFS = {
   fridge: { w: 1, h: 1, tall: true, col: [[-0.4, -0.49, 0.4, 0.19]] },
   toilet: { w: 1, h: 1, tall: false, col: [[-0.22, -0.45, 0.22, 0.22], [0.44, -0.5, 0.5, 0.4]] },
   barrel: { w: 1, h: 1, tall: false, col: [[-0.31, -0.31, 0.31, 0.31]] },
-  plant: { w: 1, h: 1, tall: false, col: [[-0.2, -0.2, 0.2, 0.2]] },
+  plant: { w: 1, h: 1, tall: false, col: [], walkable: true },   // Topfpflanzen/Vasen: man läuft durch
   optable: { w: 2, h: 1, tall: false, col: [[-0.85, -0.35, 0.85, 0.35]] },
   bunk: { w: 2, h: 1, tall: true, col: [[-0.96, -0.41, 0.96, 0.41]] }
 };
@@ -630,6 +630,12 @@ function generateLevel(seed, levelNo) {
         }
       }
       if (!fits(rm, x, y, fw, fh)) continue;
+      if (def.walkable) {
+        // blockiert nichts – nur die Zelle für andere Möbel und Beute freihalten
+        for (let yy = y; yy < y + fh; yy++) for (let xx = x; xx < x + fw; xx++) reserved[idx(xx, yy)] = 1;
+        props.push({ type, x, y, w: fw, h: fh, rot, tall: false, cx: x + fw / 2, cy: y + fh / 2, v: R.next(), room: rm.id });
+        return true;
+      }
       const b = def.tall ? B_TALL : B_LOW;
       for (let yy = y; yy < y + fh; yy++) for (let xx = x; xx < x + fw; xx++) block[idx(xx, yy)] = b;
       freeCount -= fw * fh;
@@ -693,6 +699,7 @@ function generateLevel(seed, levelNo) {
     }
   }
   const used = new Uint8Array(N);
+  for (const pr of props) if (PROP_DEFS[pr.type].walkable) used[idx(pr.x, pr.y)] = 1;   // keine Beute in Pflanzen
   const freeCell = (i) => grid[i] === C_FLOOR && block[i] === B_FREE && !used[i] && distS[i] >= 0;
   function randomCellIn(rm, tries = 30) {
     for (let k = 0; k < tries; k++) {
