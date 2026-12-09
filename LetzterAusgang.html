@@ -121,10 +121,10 @@
     <button class="rbtn" id="bHeal">🩹<span id="bandN">1</span></button>
     <button class="rbtn" id="bReload"><div id="reloadRing"></div><div id="ammo"></div><div class="lbl">NACHLADEN</div></button>
   </div>
-  <div id="touchHint"><span>◀ links ziehen: laufen</span><span>rechts ziehen: zielen · weit ziehen: schießen ▶</span></div>
+  <div id="touchHint"><span>◀ links ziehen: laufen</span><span>rechts ziehen: zielen · loslassen: Schuss ▶</span></div>
 </div>
 <div id="banner"></div>
-<div id="version">Version 11 · 02.12.2026 11:08</div>
+<div id="version">Version 12 · 09.12.2026 08:34</div>
 
 <div class="overlay" id="menuBox">
   <div class="logo">LETZTER AUSGANG<small>ENTKOMME, SOLANGE DU KANNST</small></div>
@@ -137,7 +137,7 @@
   <div class="info">
     Jedes Level wird neu erzeugt. Finde die <b>🔑 Schlüsselkarte</b>, dann geht der Alarm los und der <b>Ausgang</b> öffnet sich.<br>
     Du siehst nur, was vor dir liegt. Schüsse locken Zombies an.<br><br>
-    <b>iPad:</b> links ziehen = laufen · rechts ziehen = zielen, weit ziehen = schießen<br>
+    <b>iPad:</b> links ziehen = laufen · rechts ziehen = zielen, loslassen = Schuss (zurück zur Mitte = abbrechen, kurz tippen = Schuss geradeaus) · stillstehen beim Zielen = ruhige Hand<br>
     <b>PC:</b> WASD laufen · Maus zielen · Klick schießen · R nachladen · Q Verband · Esc Pause
   </div>
 </div>
@@ -687,7 +687,10 @@ if (false) module.exports = { generateLevel, C_FLOOR, C_WALL, C_EXIT, B_FREE, B_
    Kein three.js: Grafik & Ton lesen nur G und die Ereignisse
    in G.ev. Koordinaten: x/y in Metern (y = Welt-z in 3D).
    ========================================================= */
-const PISTOL = { name: 'Pistole', dmg: 34, mag: 12, cd: 0.19, reload: 1.25, range: 22, spread: 0.028, noise: 18 };
+const PISTOL = { name: 'Pistole', dmg: 34, mag: 12, cd: 0.19, reload: 1.25, range: 24, noise: 18,
+  spreadMax: 0.05, spreadMove: 0.075, spreadMin: 0.006,      // Streuung: unruhig / im Gehen / ruhige Hand
+  headMin: 0.08, headMax: 0.4 };                              // Kopfschuss-Chance ohne / mit ruhiger Hand
+const STEADY_TIME = 0.5;   // so lange stillstehen und zielen, bis die Hand ganz ruhig ist
 const ZT = {
   walker: { hp: 100, speed: 1.3, wander: 0.45, dmg: 12, r: 0.3, sight: 7.5, scale: 1 },
   runner: { hp: 65, speed: 2.65, wander: 0.6, dmg: 8, r: 0.28, sight: 9, scale: 0.95 },
@@ -707,7 +710,7 @@ function simStartLevel(levelNo, seed, carry) {
   const c = carry || { hp: 100, mag: PISTOL.mag, reserve: 24, bandages: 1 };
   G.p = {
     x: L.start.x + 0.5, y: L.start.y + 0.5, vx: 0, vy: 0, ang: -Math.PI * 0.75, hp: c.hp, maxHp: 100,
-    mag: c.mag, reserve: c.reserve, bandages: c.bandages, reloadT: 0, fireCd: 0, bloom: 0, hasKey: false,
+    mag: c.mag, reserve: c.reserve, bandages: c.bandages, reloadT: 0, fireCd: 0, bloom: 0, steady: 0, focus: 0, fireBuf: 0, fireAng: 0, aimHold: 0, hasKey: false,
     hurtT: 0, shotT: 9, aiming: false, dead: false
   };
   G.zid = 1;
@@ -832,19 +835,23 @@ function flowDir(z) {
    Wände verdecken alles dahinter. G.view enthält die Strahlen-Endpunkte
    für die Grafik (Sichtmaske), G.seen merkt sich erkundete Zellen. */
 const VIEW_R = 17, VIEW_HALF = 0.95, NEAR_R = 2.3, VIEW_RAYS = 150, NEAR_RAYS = 40;
+// Beim Zielen bündelt sich die Lampe: schmaler, aber weiter (p.focus 0..1)
+const FOCUS_HALF = 0.46, FOCUS_R = 23;
+const viewHalf = () => lerp(VIEW_HALF, FOCUS_HALF, G.p.focus || 0);
+const viewR = () => lerp(VIEW_R, FOCUS_R, G.p.focus || 0);
 function simCanSee(x, y) {
   const p = G.p, dx = x - p.x, dy = y - p.y, d = Math.hypot(dx, dy);
-  if (d > VIEW_R) return false;
-  if (d > NEAR_R && Math.abs(angDiff(p.ang, Math.atan2(dy, dx))) > VIEW_HALF) return false;
+  if (d > viewR()) return false;
+  if (d > NEAR_R && Math.abs(angDiff(p.ang, Math.atan2(dy, dx))) > viewHalf()) return false;
   return los(p.x, p.y, x, y);
 }
 function computeView() {
-  const p = G.p, v = G.view;
+  const p = G.p, v = G.view, VH = viewHalf(), VR = viewR();
   for (let k = 0; k <= VIEW_RAYS; k++) {
-    const a = p.ang - VIEW_HALF + k / VIEW_RAYS * VIEW_HALF * 2, dx = Math.cos(a), dy = Math.sin(a);
-    const d = rayDist(p.x, p.y, dx, dy, VIEW_R, G.seen);
+    const a = p.ang - VH + k / VIEW_RAYS * VH * 2, dx = Math.cos(a), dy = Math.sin(a);
+    const d = rayDist(p.x, p.y, dx, dy, VR, G.seen);
     // etwas in die Wand hinein, damit die Wandfläche selbst sichtbar ist
-    const e = d < VIEW_R ? d + 0.45 : d;
+    const e = d < VR ? d + 0.45 : d;
     v.cone[k * 2] = p.x + dx * e; v.cone[k * 2 + 1] = p.y + dy * e;
   }
   for (let k = 0; k < NEAR_RAYS; k++) {
@@ -901,9 +908,11 @@ function muzzle() {
 function shoot() {
   const p = G.p;
   p.mag--; p.fireCd = PISTOL.cd; p.shotT = 0;
-  const moving = Math.hypot(p.vx, p.vy) > 0.5;
-  const spread = PISTOL.spread * (moving ? 1.7 : 1) + p.bloom;
-  p.bloom = Math.min(p.bloom + 0.03, 0.11);
+  const moving = Math.hypot(p.vx, p.vy) > 0.5, st = p.steady || 0;
+  const spread = lerp(moving ? PISTOL.spreadMove : PISTOL.spreadMax, PISTOL.spreadMin, st) + p.bloom;
+  const headChance = lerp(PISTOL.headMin, PISTOL.headMax, st);
+  p.bloom = Math.min(p.bloom + 0.02, 0.08);
+  p.steady = st * 0.5;                                     // Rückstoß: Hand muss sich neu beruhigen
   const a = p.ang + (Math.random() + Math.random() - 1) * spread;
   const dx = Math.cos(a), dy = Math.sin(a);
   const m = muzzle();
@@ -915,7 +924,7 @@ function shoot() {
   if (h.z) {
     const z = h.z;
     G.stats.hits++;
-    const head = Math.random() < 0.14;
+    const head = Math.random() < headChance;
     let dmg = PISTOL.dmg * rnd(0.88, 1.12) * (head ? 2.6 : 1);
     if (z.state === 'lying' || z.state === 'rise') dmg *= 1.3;
     damageZombie(z, dmg, dx, dy, head);
@@ -970,11 +979,16 @@ function updatePlayer(dt, inp) {
   // Blickrichtung (= Waffe, Sichtkegel): Figur hält die Waffe immer im Anschlag.
   // Ziel: rechter Stick / Maus, sonst Laufrichtung. Gedreht wird sofort, aber mit begrenzter
   // Geschwindigkeit (halbe Umdrehung ≈ 0,4 s), kleine Korrekturen fast ohne Verzögerung.
-  p.aiming = !!inp.aim;
+  // Ein Schuss (beim Loslassen) dreht erst fertig in die Zielrichtung und feuert dann.
   const moving = Math.hypot(inp.mx, inp.my) > 0.2;
-  let target = null;
-  if (inp.aim) target = Math.atan2(inp.aim[1], inp.aim[0]);
-  else if (moving) target = Math.atan2(inp.my, inp.mx);
+  p.aimHold = Math.max(0, (p.aimHold || 0) - dt);
+  if (inp.fire) { p.fireBuf = 0.35; p.fireAng = inp.aim ? Math.atan2(inp.aim[1], inp.aim[0]) : p.ang; }
+  p.fireBuf = (p.fireBuf || 0) - dt;
+  const aimAng = inp.aim ? Math.atan2(inp.aim[1], inp.aim[0]) : p.fireBuf > 0 ? p.fireAng : null;
+  p.aiming = aimAng !== null;
+  if (p.aiming) p.aimHold = 0.6;                       // nach dem Zielen/Schießen nicht sofort wegdrehen
+  const target = aimAng !== null ? aimAng : (moving && p.aimHold <= 0 ? Math.atan2(inp.my, inp.mx) : null);
+  const ang0 = p.ang;
   if (target !== null) {
     const err = angDiff(p.ang, target), a = Math.abs(err);
     if (inp.aim && !inp.aimSoft) p.ang = target;                 // Maus: exakt
@@ -984,6 +998,13 @@ function updatePlayer(dt, inp) {
     }
   }
   p.ang = Math.atan2(Math.sin(p.ang), Math.cos(p.ang));
+  // Ruhige Hand: stillstehen und zielen beruhigt die Waffe, Bewegen und Drehen macht sie unruhig
+  const turnRate = Math.abs(angDiff(ang0, p.ang)) / Math.max(dt, 1e-4);
+  const still = Math.hypot(p.vx, p.vy) < 0.35 && turnRate < 0.8;
+  if (p.aiming && still) p.steady = Math.min(1, (p.steady || 0) + dt / STEADY_TIME);
+  else p.steady = Math.max(0, (p.steady || 0) - dt * (moving ? 3 : 1.5));
+  // Lampe bündeln beim Zielen
+  p.focus = (p.focus || 0) + ((p.aiming ? 1 : 0) - (p.focus || 0)) * Math.min(1, dt * 7);
   // Nachladen
   if (p.reloadT > 0) {
     p.reloadT -= dt;
@@ -994,8 +1015,9 @@ function updatePlayer(dt, inp) {
     }
   }
   if (inp.reload) startReload();
-  // Schießen
-  if (inp.fire && p.fireCd <= 0 && p.reloadT <= 0) {
+  // Schießen (erst wenn die Figur in Zielrichtung schaut, spätestens kurz bevor der Puffer abläuft)
+  if (p.fireBuf > 0 && p.fireCd <= 0 && p.reloadT <= 0 && (Math.abs(angDiff(p.ang, p.fireAng)) < 0.06 || p.fireBuf < 0.05)) {
+    p.fireBuf = 0;
     if (p.mag > 0) shoot();
     else if (p.reserve > 0) startReload();
     else { p.fireCd = 0.4; G.ev.push({ t: 'empty' }); }
@@ -1020,11 +1042,11 @@ function updateZombies(dt) {
     z.percT -= dt;
     if (z.percT <= 0) {
       z.percT = 0.15 + Math.random() * 0.05;
-      const vis = d < 19 && los(z.x, z.y, p.x, p.y);
-      z.inView = vis && (d < NEAR_R || Math.abs(angDiff(p.ang, Math.atan2(-dy, -dx))) < VIEW_HALF);
-      if (z.inView && d < VIEW_R) z.everSeen = true;
+      const vis = d < 24 && los(z.x, z.y, p.x, p.y);
+      z.inView = vis && d < viewR() + 1 && (d < NEAR_R || Math.abs(angDiff(p.ang, Math.atan2(-dy, -dx))) < viewHalf());
+      if (z.inView) z.everSeen = true;
       let range = z.def.sight;
-      if (Math.abs(angDiff(p.ang, Math.atan2(-dy, -dx))) < 0.5 && d < 15) range *= 1.75;   // im Lichtkegel
+      if (Math.abs(angDiff(p.ang, Math.atan2(-dy, -dx))) < viewHalf() * 0.6 && d < viewR()) range *= 1.75;   // im Lichtkegel
       z.sees = vis && d < range && !p.dead;
       const f = flowAt(z.x, z.y);
       if (z.state !== 'lying' && f >= 0 && f <= 2) z.sees = true;   // hört Schritte direkt nebenan
@@ -1320,14 +1342,15 @@ function sfx(name, vol = 1) {
 /* =========================================================
    Eingabe: Zwei Touch-Sticks (iPad), Tastatur + Maus (PC)
    Links ziehen = laufen · rechts ziehen = zielen,
-   weit ziehen = schießen
+   loslassen = Schuss · zurück zur Mitte = abbrechen · kurz tippen = Schuss geradeaus
    ========================================================= */
-const STICK_R = 64, FIRE_AT = 0.62;
+const STICK_R = 64, AIM_MIN = 16, TAP_MS = 300;
 const IN = {
   L: { id: null, ox: 0, oy: 0, x: 0, y: 0 },
   R: { id: null, ox: 0, oy: 0, x: 0, y: 0 },
   keys: {}, mouse: { x: 0, y: 0, down: false, active: false },
-  reload: false, heal: false, pause: false, touch: false
+  reload: false, heal: false, pause: false, fire: false, touch: false,
+  lastAim: null       // letzte gültige Zielrichtung des rechten Sticks (für den Schuss beim Loslassen)
 };
 
 function inInit(canvas) {
@@ -1348,7 +1371,7 @@ function inInit(canvas) {
     IN.touch = true; IN.mouse.active = false;
     const s = e.clientX < window.innerWidth * 0.5 ? IN.L : IN.R;
     if (s.id !== null) return;
-    s.id = e.pointerId; s.ox = e.clientX; s.oy = e.clientY; s.x = 0; s.y = 0;
+    s.id = e.pointerId; s.ox = e.clientX; s.oy = e.clientY; s.x = 0; s.y = 0; s.t0 = performance.now(); s.maxD = 0;
     try { canvas.setPointerCapture(e.pointerId); } catch (err) { }
     show(s === IN.L ? elL : elR, s);
     e.preventDefault();
@@ -1362,6 +1385,8 @@ function inInit(canvas) {
     // Stick wandert mit, wenn man weiter zieht
     if (d > STICK_R) { s.ox += dx * (1 - STICK_R / d); s.oy += dy * (1 - STICK_R / d); dx = e.clientX - s.ox; dy = e.clientY - s.oy; }
     s.x = dx; s.y = dy;
+    s.maxD = Math.max(s.maxD || 0, Math.hypot(dx, dy));
+    if (s === IN.R && Math.hypot(dx, dy) >= AIM_MIN) IN.lastAim = { x: dx, y: dy };
     show(s === IN.L ? elL : elR, s);
     e.preventDefault();
   });
@@ -1369,6 +1394,12 @@ function inInit(canvas) {
     if (e.pointerType === 'mouse') { if (e.button === 0) IN.mouse.down = false; return; }
     const s = stickFor(e.pointerId);
     if (!s) return;
+    if (s === IN.R && e.type === 'pointerup') {
+      const d = Math.hypot(s.x, s.y);
+      if (d >= AIM_MIN && IN.lastAim) IN.fire = 'aim';                                        // gezielt und losgelassen
+      else if (s.maxD < AIM_MIN && performance.now() - s.t0 < TAP_MS) IN.fire = 'tap';      // kurzer Tipp: geradeaus
+      // sonst: zurück zur Mitte gezogen = abgebrochen
+    }
     s.id = null; s.x = s.y = 0;
     (s === IN.L ? elL : elR).style.display = 'none';
   };
@@ -1391,6 +1422,7 @@ function inInit(canvas) {
 }
 function inReleaseSticks() {
   for (const s of [IN.L, IN.R]) { s.id = null; s.x = s.y = 0; }
+  IN.fire = false; IN.lastAim = null;
   document.getElementById('stickL').style.display = 'none';
   document.getElementById('stickR').style.display = 'none';
 }
@@ -1415,12 +1447,13 @@ function inMove() {
 function inAimStick() {
   if (IN.R.id === null) return null;
   const d = Math.hypot(IN.R.x, IN.R.y);
-  if (d < 10) return null;
-  return { x: IN.R.x / d, y: IN.R.y / d, mag: Math.min(1, d / STICK_R) };
+  if (d < AIM_MIN) return null;
+  return { x: IN.R.x / d, y: IN.R.y / d };
 }
 function inTakeEdges() {
-  const r = { reload: IN.reload, heal: IN.heal, pause: IN.pause };
-  IN.reload = IN.heal = IN.pause = false;
+  const r = { reload: IN.reload, heal: IN.heal, pause: IN.pause, fire: IN.fire, lastAim: IN.lastAim };
+  IN.reload = IN.heal = IN.pause = false; IN.fire = false;
+  if (r.fire) IN.lastAim = null;
   return r;
 }
 
@@ -1855,6 +1888,7 @@ function r3Init(canvas) {
   for (let i = 0; i < 10; i++) { const m = new THREE.Mesh(gBox(1, 1, 1), trMat()); m.visible = false; scene.add(m); R3.tracers.push({ m, t: 0 }); }
   R3.laser = new THREE.Mesh(gBox(1, 1, 1), new THREE.MeshBasicMaterial({ color: '#ff2a2a', transparent: true, opacity: 0.35, depthWrite: false, blending: THREE.AdditiveBlending }));
   R3.laser.visible = false; scene.add(R3.laser);
+  R3.laserDot = glowSprite('#ff2a2a', 0.35, 0.8); R3.laserDot.visible = false; scene.add(R3.laserDot);
   R3.flashSprite = glowSprite('#ffb04a', 1.2, 0); scene.add(R3.flashSprite);
   R3.partIM = new THREE.InstancedMesh(gBox(1, 1, 1), new THREE.MeshBasicMaterial({ color: '#ffffff' }), 220);
   R3.partIM.count = 0; R3.partIM.frustumCulled = false; scene.add(R3.partIM);
@@ -2103,14 +2137,16 @@ function r3Frame(dt, mode) {
   if (!L || !p) { R3.renderer.render(R3.scene, R3.camera); return; }
   const t = performance.now() / 1000;
 
-  // Kamera: folgt ruhig der Figur, schaut nur leicht in Laufrichtung voraus (nicht in Blickrichtung)
-  const tlx = p.vx * 0.3, tlz = p.vy * 0.3, k = Math.min(1, dt * 1.8);
+  // Kamera: folgt ruhig der Figur. Beim Zielen gleitet sie in Zielrichtung voraus und zoomt leicht ran,
+  // sonst schaut sie nur ein wenig in Laufrichtung.
+  const foc = p.focus || 0, lead = 2.6 * foc;
+  const tlx = Math.cos(p.ang) * lead + p.vx * 0.3 * (1 - foc), tlz = Math.sin(p.ang) * lead + p.vy * 0.3 * (1 - foc), k = Math.min(1, dt * 2.6);
   R3.cam.x += (p.x - R3.cam.x) * Math.min(1, dt * 8); R3.cam.z += (p.y - R3.cam.z) * Math.min(1, dt * 8);
   R3.cam.lx += (tlx - R3.cam.lx) * k; R3.cam.lz += (tlz - R3.cam.lz) * k;
   const cx = R3.cam.x + R3.cam.lx, cz = R3.cam.z + R3.cam.lz;
   let shx = 0, shy = 0;
   if (R3.shake > 0) { R3.shake -= dt; const s = R3.shake * 0.6; shx = rnd(-s, s); shy = rnd(-s, s); }
-  const az = R3.az, pt = R3.pitch, D = R3.dist;
+  const az = R3.az, pt = R3.pitch, D = R3.dist * (1 - 0.07 * foc);
   R3.camera.position.set(cx + Math.sin(az) * Math.cos(pt) * D + shx, Math.sin(pt) * D + shy, cz + Math.cos(az) * Math.cos(pt) * D);
   R3.camera.lookAt(cx + shx * 0.5, 0.6, cz);
 
@@ -2133,7 +2169,11 @@ function r3Frame(dt, mode) {
   const ca = Math.cos(p.ang), sa = Math.sin(p.ang);
   R3.flash.position.set(p.x + ca * 0.3, 1.55, p.y + sa * 0.3);
   R3.flash.target.position.set(p.x + ca * 8, 0.0, p.y + sa * 8);
-  R3.flash.intensity = p.dead ? 6 : 26;
+  const fo = p.focus || 0;
+  R3.flash.angle = viewHalf();
+  R3.flash.distance = viewR() + 2;
+  R3.flash.penumbra = lerp(0.6, 0.45, fo);
+  R3.flash.intensity = p.dead ? 6 : lerp(26, 44, fo);
   R3.nearLight.position.set(p.x, 1.5, p.y);
   R3.flashT -= dt;
   R3.flashSprite.material.opacity = R3.flashT > 0 ? 0.9 : 0;
@@ -2149,7 +2189,7 @@ function r3Frame(dt, mode) {
   for (const l of G.loot) {
     const o = R3.lootObj.get(l.id);
     if (!o) continue;
-    o.visible = !l.taken && Math.hypot(l.x - p.x, l.y - p.y) < VIEW_R && simCanSee(l.x, l.y);
+    o.visible = !l.taken && simCanSee(l.x, l.y);
     if (o.userData.card) { o.userData.card.rotation.y = t * 2; o.userData.stripe.rotation.y = t * 2; o.userData.card.position.y = o.userData.stripe.position.y = 0.5 + Math.sin(t * 3) * 0.08; }
   }
 
@@ -2158,7 +2198,7 @@ function r3Frame(dt, mode) {
     let m = R3.zm.get(z.id);
     const d = Math.hypot(z.x - p.x, z.y - p.y);
     if (!m) { m = zombieModel(z); R3.zm.set(z.id, m); R3.scene.add(m.root); }
-    const vis = z.dead ? (z.everSeen && d < 20) : (d < VIEW_R + 1 && (d < NEAR_R || simCanSee(z.x, z.y)));
+    const vis = z.dead ? (z.everSeen && d < 22) : (d < NEAR_R || simCanSee(z.x, z.y));
     m.root.visible = vis;
     if (!vis) { if (m.bar) m.bar.visible = false; continue; }
     m.root.position.set(z.x, 0, z.y);
@@ -2206,13 +2246,22 @@ function r3Frame(dt, mode) {
   const showLaser = p.aiming && !p.dead && mode === 'play';
   R3.laser.visible = showLaser;
   if (showLaser) {
+    // unruhige Hand: Laser zittert sichtbar; ruhige Hand: Laser steht still und leuchtet kräftig
+    const st = p.steady || 0, wob = (1 - st) * (Math.sin(t * 7.3) * 0.028 + Math.sin(t * 13.1) * 0.014);
+    const lc = Math.cos(p.ang + wob), ls = Math.sin(p.ang + wob);
     const m = muzzle(), h = simAimDist();
-    R3.laser.position.set(m.x + ca * h.d / 2, 1.32, m.y + sa * h.d / 2);
-    R3.laser.scale.set(0.02, 0.02, Math.max(0.05, h.d));
-    R3.laser.rotation.set(0, Math.atan2(ca, sa), 0);
-    R3.laser.material.color.set(h.z ? '#ff2a2a' : '#ff6a3a');
-    R3.laser.material.opacity = h.z ? 0.55 : 0.25;
+    R3.laser.position.set(m.x + lc * h.d / 2, 1.32, m.y + ls * h.d / 2);
+    R3.laser.scale.set(0.02 + st * 0.01, 0.02 + st * 0.01, Math.max(0.05, h.d));
+    R3.laser.rotation.set(0, Math.atan2(lc, ls), 0);
+    R3.laser.material.color.set(st > 0.95 ? '#ff1a1a' : h.z ? '#ff3a2a' : '#ff7a3a');
+    R3.laser.material.opacity = 0.18 + st * 0.5 + (h.z ? 0.15 : 0);
+    // Laserpunkt am Ziel
+    R3.laserDot.position.set(m.x + lc * h.d, h.z ? 1.3 : 1.32, m.y + ls * h.d);
+    const ds = (h.z ? 0.5 : 0.32) * (1.25 - st * 0.4);
+    R3.laserDot.scale.set(ds, ds, 1);
+    R3.laserDot.material.opacity = 0.45 + st * 0.55;
   }
+  R3.laserDot.visible = showLaser;
 
   // Leuchtspuren & Partikel
   for (const tr of R3.tracers) if (tr.t > 0) { tr.t -= dt; tr.m.material.opacity = Math.max(0, tr.t / 0.07) * 0.9; if (tr.t <= 0) tr.m.visible = false; }
@@ -2338,7 +2387,7 @@ function uiMinimap() {
   // Spieler mit Blickrichtung
   x.translate(p.x, p.y); x.rotate(p.ang);
   x.fillStyle = 'rgba(255,240,200,0.18)';
-  x.beginPath(); x.moveTo(0, 0); x.arc(0, 0, 7, -VIEW_HALF, VIEW_HALF); x.closePath(); x.fill();
+  x.beginPath(); x.moveTo(0, 0); x.arc(0, 0, 7, -viewHalf(), viewHalf()); x.closePath(); x.fill();
   x.fillStyle = '#fff';
   x.beginPath(); x.moveTo(1.1, 0); x.lineTo(-0.7, 0.7); x.lineTo(-0.7, -0.7); x.closePath(); x.fill();
   x.restore();
@@ -2397,10 +2446,10 @@ function pause(on) {
   else if (!on && M.mode === 'pause') { M.mode = 'play'; uiShow(null); }
 }
 
-// Zielhilfe für Touch: Richtung rastet leicht auf nahe, sichtbare Zombies ein
+// Zielhilfe für Touch: Richtung wird sanft zu nahen, sichtbaren Zombies gezogen
 function aimAssist(dir) {
   const p = G.p, a0 = Math.atan2(dir[1], dir[0]);
-  let best = null, bd = 0.2;
+  let best = null, bd = 0.16;
   for (const z of G.zs) {
     if (z.dead || z.state === 'lying' || !z.inView) continue;
     const d = Math.hypot(z.x - p.x, z.y - p.y);
@@ -2409,22 +2458,26 @@ function aimAssist(dir) {
     if (da < bd) { bd = da; best = z; }
   }
   if (!best) return dir;
-  const a1 = Math.atan2(best.y - p.y, best.x - p.x), a = a0 + angDiff(a0, a1) * 0.8;
+  const a1 = Math.atan2(best.y - p.y, best.x - p.x), a = a0 + angDiff(a0, a1) * 0.45;
   return [Math.cos(a), Math.sin(a)];
 }
 function buildInput(edges) {
   const mv = inMove(), w = r3ScreenDir(mv.x, mv.y);
   let aim = null, fire = false;
   const st = inAimStick();
-  if (st) {
-    aim = aimAssist(r3ScreenDir(st.x, st.y));
-    fire = st.mag > FIRE_AT;
-  } else if (IN.mouse.active) {
+  let soft = !!st;
+  if (st) aim = aimAssist(r3ScreenDir(st.x, st.y));
+  if (edges.fire) {
+    // Schuss beim Loslassen: Zielrichtung dieses Moments halten, damit die Figur nicht wegdreht
+    fire = true; soft = true;
+    if (edges.fire === 'aim' && edges.lastAim) { const d = Math.hypot(edges.lastAim.x, edges.lastAim.y); aim = aimAssist(r3ScreenDir(edges.lastAim.x / d, edges.lastAim.y / d)); }
+    else aim = aimAssist([Math.cos(G.p.ang), Math.sin(G.p.ang)]);
+  } else if (!st && IN.mouse.active) {
     const gp = r3MouseGround(IN.mouse.x, IN.mouse.y);
     if (gp) { const dx = gp.x - G.p.x, dy = gp.y - G.p.y, d = Math.hypot(dx, dy); if (d > 0.3) aim = [dx / d, dy / d]; }
     fire = IN.mouse.down || !!IN.keys[' '];
   }
-  return { mx: w[0], my: w[1], aim, aimSoft: !!st, fire, reload: edges.reload, heal: edges.heal };
+  return { mx: w[0], my: w[1], aim, aimSoft: soft, fire, reload: edges.reload, heal: edges.heal };
 }
 
 function handleEvent(e) {

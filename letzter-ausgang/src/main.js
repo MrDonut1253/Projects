@@ -42,10 +42,10 @@ function pause(on) {
   else if (!on && M.mode === 'pause') { M.mode = 'play'; uiShow(null); }
 }
 
-// Zielhilfe für Touch: Richtung rastet leicht auf nahe, sichtbare Zombies ein
+// Zielhilfe für Touch: Richtung wird sanft zu nahen, sichtbaren Zombies gezogen
 function aimAssist(dir) {
   const p = G.p, a0 = Math.atan2(dir[1], dir[0]);
-  let best = null, bd = 0.2;
+  let best = null, bd = 0.16;
   for (const z of G.zs) {
     if (z.dead || z.state === 'lying' || !z.inView) continue;
     const d = Math.hypot(z.x - p.x, z.y - p.y);
@@ -54,22 +54,26 @@ function aimAssist(dir) {
     if (da < bd) { bd = da; best = z; }
   }
   if (!best) return dir;
-  const a1 = Math.atan2(best.y - p.y, best.x - p.x), a = a0 + angDiff(a0, a1) * 0.8;
+  const a1 = Math.atan2(best.y - p.y, best.x - p.x), a = a0 + angDiff(a0, a1) * 0.45;
   return [Math.cos(a), Math.sin(a)];
 }
 function buildInput(edges) {
   const mv = inMove(), w = r3ScreenDir(mv.x, mv.y);
   let aim = null, fire = false;
   const st = inAimStick();
-  if (st) {
-    aim = aimAssist(r3ScreenDir(st.x, st.y));
-    fire = st.mag > FIRE_AT;
-  } else if (IN.mouse.active) {
+  let soft = !!st;
+  if (st) aim = aimAssist(r3ScreenDir(st.x, st.y));
+  if (edges.fire) {
+    // Schuss beim Loslassen: Zielrichtung dieses Moments halten, damit die Figur nicht wegdreht
+    fire = true; soft = true;
+    if (edges.fire === 'aim' && edges.lastAim) { const d = Math.hypot(edges.lastAim.x, edges.lastAim.y); aim = aimAssist(r3ScreenDir(edges.lastAim.x / d, edges.lastAim.y / d)); }
+    else aim = aimAssist([Math.cos(G.p.ang), Math.sin(G.p.ang)]);
+  } else if (!st && IN.mouse.active) {
     const gp = r3MouseGround(IN.mouse.x, IN.mouse.y);
     if (gp) { const dx = gp.x - G.p.x, dy = gp.y - G.p.y, d = Math.hypot(dx, dy); if (d > 0.3) aim = [dx / d, dy / d]; }
     fire = IN.mouse.down || !!IN.keys[' '];
   }
-  return { mx: w[0], my: w[1], aim, aimSoft: !!st, fire, reload: edges.reload, heal: edges.heal };
+  return { mx: w[0], my: w[1], aim, aimSoft: soft, fire, reload: edges.reload, heal: edges.heal };
 }
 
 function handleEvent(e) {

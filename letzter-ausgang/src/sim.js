@@ -5,7 +5,10 @@
    Kein three.js: Grafik & Ton lesen nur G und die Ereignisse
    in G.ev. Koordinaten: x/y in Metern (y = Welt-z in 3D).
    ========================================================= */
-const PISTOL = { name: 'Pistole', dmg: 34, mag: 12, cd: 0.19, reload: 1.25, range: 22, spread: 0.028, noise: 18 };
+const PISTOL = { name: 'Pistole', dmg: 34, mag: 12, cd: 0.19, reload: 1.25, range: 24, noise: 18,
+  spreadMax: 0.05, spreadMove: 0.075, spreadMin: 0.006,      // Streuung: unruhig / im Gehen / ruhige Hand
+  headMin: 0.08, headMax: 0.4 };                              // Kopfschuss-Chance ohne / mit ruhiger Hand
+const STEADY_TIME = 0.5;   // so lange stillstehen und zielen, bis die Hand ganz ruhig ist
 const ZT = {
   walker: { hp: 100, speed: 1.3, wander: 0.45, dmg: 12, r: 0.3, sight: 7.5, scale: 1 },
   runner: { hp: 65, speed: 2.65, wander: 0.6, dmg: 8, r: 0.28, sight: 9, scale: 0.95 },
@@ -25,7 +28,7 @@ function simStartLevel(levelNo, seed, carry) {
   const c = carry || { hp: 100, mag: PISTOL.mag, reserve: 24, bandages: 1 };
   G.p = {
     x: L.start.x + 0.5, y: L.start.y + 0.5, vx: 0, vy: 0, ang: -Math.PI * 0.75, hp: c.hp, maxHp: 100,
-    mag: c.mag, reserve: c.reserve, bandages: c.bandages, reloadT: 0, fireCd: 0, bloom: 0, hasKey: false,
+    mag: c.mag, reserve: c.reserve, bandages: c.bandages, reloadT: 0, fireCd: 0, bloom: 0, steady: 0, focus: 0, fireBuf: 0, fireAng: 0, aimHold: 0, hasKey: false,
     hurtT: 0, shotT: 9, aiming: false, dead: false
   };
   G.zid = 1;
@@ -150,19 +153,23 @@ function flowDir(z) {
    Wände verdecken alles dahinter. G.view enthält die Strahlen-Endpunkte
    für die Grafik (Sichtmaske), G.seen merkt sich erkundete Zellen. */
 const VIEW_R = 17, VIEW_HALF = 0.95, NEAR_R = 2.3, VIEW_RAYS = 150, NEAR_RAYS = 40;
+// Beim Zielen bündelt sich die Lampe: schmaler, aber weiter (p.focus 0..1)
+const FOCUS_HALF = 0.46, FOCUS_R = 23;
+const viewHalf = () => lerp(VIEW_HALF, FOCUS_HALF, G.p.focus || 0);
+const viewR = () => lerp(VIEW_R, FOCUS_R, G.p.focus || 0);
 function simCanSee(x, y) {
   const p = G.p, dx = x - p.x, dy = y - p.y, d = Math.hypot(dx, dy);
-  if (d > VIEW_R) return false;
-  if (d > NEAR_R && Math.abs(angDiff(p.ang, Math.atan2(dy, dx))) > VIEW_HALF) return false;
+  if (d > viewR()) return false;
+  if (d > NEAR_R && Math.abs(angDiff(p.ang, Math.atan2(dy, dx))) > viewHalf()) return false;
   return los(p.x, p.y, x, y);
 }
 function computeView() {
-  const p = G.p, v = G.view;
+  const p = G.p, v = G.view, VH = viewHalf(), VR = viewR();
   for (let k = 0; k <= VIEW_RAYS; k++) {
-    const a = p.ang - VIEW_HALF + k / VIEW_RAYS * VIEW_HALF * 2, dx = Math.cos(a), dy = Math.sin(a);
-    const d = rayDist(p.x, p.y, dx, dy, VIEW_R, G.seen);
+    const a = p.ang - VH + k / VIEW_RAYS * VH * 2, dx = Math.cos(a), dy = Math.sin(a);
+    const d = rayDist(p.x, p.y, dx, dy, VR, G.seen);
     // etwas in die Wand hinein, damit die Wandfläche selbst sichtbar ist
-    const e = d < VIEW_R ? d + 0.45 : d;
+    const e = d < VR ? d + 0.45 : d;
     v.cone[k * 2] = p.x + dx * e; v.cone[k * 2 + 1] = p.y + dy * e;
   }
   for (let k = 0; k < NEAR_RAYS; k++) {
@@ -219,9 +226,11 @@ function muzzle() {
 function shoot() {
   const p = G.p;
   p.mag--; p.fireCd = PISTOL.cd; p.shotT = 0;
-  const moving = Math.hypot(p.vx, p.vy) > 0.5;
-  const spread = PISTOL.spread * (moving ? 1.7 : 1) + p.bloom;
-  p.bloom = Math.min(p.bloom + 0.03, 0.11);
+  const moving = Math.hypot(p.vx, p.vy) > 0.5, st = p.steady || 0;
+  const spread = lerp(moving ? PISTOL.spreadMove : PISTOL.spreadMax, PISTOL.spreadMin, st) + p.bloom;
+  const headChance = lerp(PISTOL.headMin, PISTOL.headMax, st);
+  p.bloom = Math.min(p.bloom + 0.02, 0.08);
+  p.steady = st * 0.5;                                     // Rückstoß: Hand muss sich neu beruhigen
   const a = p.ang + (Math.random() + Math.random() - 1) * spread;
   const dx = Math.cos(a), dy = Math.sin(a);
   const m = muzzle();
@@ -233,7 +242,7 @@ function shoot() {
   if (h.z) {
     const z = h.z;
     G.stats.hits++;
-    const head = Math.random() < 0.14;
+    const head = Math.random() < headChance;
     let dmg = PISTOL.dmg * rnd(0.88, 1.12) * (head ? 2.6 : 1);
     if (z.state === 'lying' || z.state === 'rise') dmg *= 1.3;
     damageZombie(z, dmg, dx, dy, head);
@@ -288,11 +297,16 @@ function updatePlayer(dt, inp) {
   // Blickrichtung (= Waffe, Sichtkegel): Figur hält die Waffe immer im Anschlag.
   // Ziel: rechter Stick / Maus, sonst Laufrichtung. Gedreht wird sofort, aber mit begrenzter
   // Geschwindigkeit (halbe Umdrehung ≈ 0,4 s), kleine Korrekturen fast ohne Verzögerung.
-  p.aiming = !!inp.aim;
+  // Ein Schuss (beim Loslassen) dreht erst fertig in die Zielrichtung und feuert dann.
   const moving = Math.hypot(inp.mx, inp.my) > 0.2;
-  let target = null;
-  if (inp.aim) target = Math.atan2(inp.aim[1], inp.aim[0]);
-  else if (moving) target = Math.atan2(inp.my, inp.mx);
+  p.aimHold = Math.max(0, (p.aimHold || 0) - dt);
+  if (inp.fire) { p.fireBuf = 0.35; p.fireAng = inp.aim ? Math.atan2(inp.aim[1], inp.aim[0]) : p.ang; }
+  p.fireBuf = (p.fireBuf || 0) - dt;
+  const aimAng = inp.aim ? Math.atan2(inp.aim[1], inp.aim[0]) : p.fireBuf > 0 ? p.fireAng : null;
+  p.aiming = aimAng !== null;
+  if (p.aiming) p.aimHold = 0.6;                       // nach dem Zielen/Schießen nicht sofort wegdrehen
+  const target = aimAng !== null ? aimAng : (moving && p.aimHold <= 0 ? Math.atan2(inp.my, inp.mx) : null);
+  const ang0 = p.ang;
   if (target !== null) {
     const err = angDiff(p.ang, target), a = Math.abs(err);
     if (inp.aim && !inp.aimSoft) p.ang = target;                 // Maus: exakt
@@ -302,6 +316,13 @@ function updatePlayer(dt, inp) {
     }
   }
   p.ang = Math.atan2(Math.sin(p.ang), Math.cos(p.ang));
+  // Ruhige Hand: stillstehen und zielen beruhigt die Waffe, Bewegen und Drehen macht sie unruhig
+  const turnRate = Math.abs(angDiff(ang0, p.ang)) / Math.max(dt, 1e-4);
+  const still = Math.hypot(p.vx, p.vy) < 0.35 && turnRate < 0.8;
+  if (p.aiming && still) p.steady = Math.min(1, (p.steady || 0) + dt / STEADY_TIME);
+  else p.steady = Math.max(0, (p.steady || 0) - dt * (moving ? 3 : 1.5));
+  // Lampe bündeln beim Zielen
+  p.focus = (p.focus || 0) + ((p.aiming ? 1 : 0) - (p.focus || 0)) * Math.min(1, dt * 7);
   // Nachladen
   if (p.reloadT > 0) {
     p.reloadT -= dt;
@@ -312,8 +333,9 @@ function updatePlayer(dt, inp) {
     }
   }
   if (inp.reload) startReload();
-  // Schießen
-  if (inp.fire && p.fireCd <= 0 && p.reloadT <= 0) {
+  // Schießen (erst wenn die Figur in Zielrichtung schaut, spätestens kurz bevor der Puffer abläuft)
+  if (p.fireBuf > 0 && p.fireCd <= 0 && p.reloadT <= 0 && (Math.abs(angDiff(p.ang, p.fireAng)) < 0.06 || p.fireBuf < 0.05)) {
+    p.fireBuf = 0;
     if (p.mag > 0) shoot();
     else if (p.reserve > 0) startReload();
     else { p.fireCd = 0.4; G.ev.push({ t: 'empty' }); }
@@ -338,11 +360,11 @@ function updateZombies(dt) {
     z.percT -= dt;
     if (z.percT <= 0) {
       z.percT = 0.15 + Math.random() * 0.05;
-      const vis = d < 19 && los(z.x, z.y, p.x, p.y);
-      z.inView = vis && (d < NEAR_R || Math.abs(angDiff(p.ang, Math.atan2(-dy, -dx))) < VIEW_HALF);
-      if (z.inView && d < VIEW_R) z.everSeen = true;
+      const vis = d < 24 && los(z.x, z.y, p.x, p.y);
+      z.inView = vis && d < viewR() + 1 && (d < NEAR_R || Math.abs(angDiff(p.ang, Math.atan2(-dy, -dx))) < viewHalf());
+      if (z.inView) z.everSeen = true;
       let range = z.def.sight;
-      if (Math.abs(angDiff(p.ang, Math.atan2(-dy, -dx))) < 0.5 && d < 15) range *= 1.75;   // im Lichtkegel
+      if (Math.abs(angDiff(p.ang, Math.atan2(-dy, -dx))) < viewHalf() * 0.6 && d < viewR()) range *= 1.75;   // im Lichtkegel
       z.sees = vis && d < range && !p.dead;
       const f = flowAt(z.x, z.y);
       if (z.state !== 'lying' && f >= 0 && f <= 2) z.sees = true;   // hört Schritte direkt nebenan

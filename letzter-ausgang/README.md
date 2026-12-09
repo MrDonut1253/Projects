@@ -19,8 +19,9 @@ Isometrischer Zombie-Shooter mit prozeduralen Levels. Prototyp für das iPad (Sa
 | | iPad | PC |
 |---|---|---|
 | Laufen | links ziehen | WASD / Pfeiltasten |
-| Zielen | rechts leicht ziehen | Maus |
-| Schießen | rechts weit ziehen | Linksklick / Leertaste |
+| Zielen | rechts ziehen (Lampe bündelt sich, Kamera schaut voraus) | Maus |
+| Schießen | loslassen · zurück zur Mitte = abbrechen · kurz tippen = geradeaus | Linksklick / Leertaste |
+| Ruhige Hand | beim Zielen stillstehen: präziser, mehr Kopfschüsse | |
 | Nachladen | Knopf rechts | R |
 | Verband | 🩹-Knopf | Q |
 | Pause | ⏸ | Esc |

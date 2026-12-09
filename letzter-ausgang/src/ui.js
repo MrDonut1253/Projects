@@ -92,7 +92,7 @@ function uiMinimap() {
   // Spieler mit Blickrichtung
   x.translate(p.x, p.y); x.rotate(p.ang);
   x.fillStyle = 'rgba(255,240,200,0.18)';
-  x.beginPath(); x.moveTo(0, 0); x.arc(0, 0, 7, -VIEW_HALF, VIEW_HALF); x.closePath(); x.fill();
+  x.beginPath(); x.moveTo(0, 0); x.arc(0, 0, 7, -viewHalf(), viewHalf()); x.closePath(); x.fill();
   x.fillStyle = '#fff';
   x.beginPath(); x.moveTo(1.1, 0); x.lineTo(-0.7, 0.7); x.lineTo(-0.7, -0.7); x.closePath(); x.fill();
   x.restore();

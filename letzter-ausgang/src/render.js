@@ -428,6 +428,7 @@ function r3Init(canvas) {
   for (let i = 0; i < 10; i++) { const m = new THREE.Mesh(gBox(1, 1, 1), trMat()); m.visible = false; scene.add(m); R3.tracers.push({ m, t: 0 }); }
   R3.laser = new THREE.Mesh(gBox(1, 1, 1), new THREE.MeshBasicMaterial({ color: '#ff2a2a', transparent: true, opacity: 0.35, depthWrite: false, blending: THREE.AdditiveBlending }));
   R3.laser.visible = false; scene.add(R3.laser);
+  R3.laserDot = glowSprite('#ff2a2a', 0.35, 0.8); R3.laserDot.visible = false; scene.add(R3.laserDot);
   R3.flashSprite = glowSprite('#ffb04a', 1.2, 0); scene.add(R3.flashSprite);
   R3.partIM = new THREE.InstancedMesh(gBox(1, 1, 1), new THREE.MeshBasicMaterial({ color: '#ffffff' }), 220);
   R3.partIM.count = 0; R3.partIM.frustumCulled = false; scene.add(R3.partIM);
@@ -676,14 +677,16 @@ function r3Frame(dt, mode) {
   if (!L || !p) { R3.renderer.render(R3.scene, R3.camera); return; }
   const t = performance.now() / 1000;
 
-  // Kamera: folgt ruhig der Figur, schaut nur leicht in Laufrichtung voraus (nicht in Blickrichtung)
-  const tlx = p.vx * 0.3, tlz = p.vy * 0.3, k = Math.min(1, dt * 1.8);
+  // Kamera: folgt ruhig der Figur. Beim Zielen gleitet sie in Zielrichtung voraus und zoomt leicht ran,
+  // sonst schaut sie nur ein wenig in Laufrichtung.
+  const foc = p.focus || 0, lead = 2.6 * foc;
+  const tlx = Math.cos(p.ang) * lead + p.vx * 0.3 * (1 - foc), tlz = Math.sin(p.ang) * lead + p.vy * 0.3 * (1 - foc), k = Math.min(1, dt * 2.6);
   R3.cam.x += (p.x - R3.cam.x) * Math.min(1, dt * 8); R3.cam.z += (p.y - R3.cam.z) * Math.min(1, dt * 8);
   R3.cam.lx += (tlx - R3.cam.lx) * k; R3.cam.lz += (tlz - R3.cam.lz) * k;
   const cx = R3.cam.x + R3.cam.lx, cz = R3.cam.z + R3.cam.lz;
   let shx = 0, shy = 0;
   if (R3.shake > 0) { R3.shake -= dt; const s = R3.shake * 0.6; shx = rnd(-s, s); shy = rnd(-s, s); }
-  const az = R3.az, pt = R3.pitch, D = R3.dist;
+  const az = R3.az, pt = R3.pitch, D = R3.dist * (1 - 0.07 * foc);
   R3.camera.position.set(cx + Math.sin(az) * Math.cos(pt) * D + shx, Math.sin(pt) * D + shy, cz + Math.cos(az) * Math.cos(pt) * D);
   R3.camera.lookAt(cx + shx * 0.5, 0.6, cz);
 
@@ -706,7 +709,11 @@ function r3Frame(dt, mode) {
   const ca = Math.cos(p.ang), sa = Math.sin(p.ang);
   R3.flash.position.set(p.x + ca * 0.3, 1.55, p.y + sa * 0.3);
   R3.flash.target.position.set(p.x + ca * 8, 0.0, p.y + sa * 8);
-  R3.flash.intensity = p.dead ? 6 : 26;
+  const fo = p.focus || 0;
+  R3.flash.angle = viewHalf();
+  R3.flash.distance = viewR() + 2;
+  R3.flash.penumbra = lerp(0.6, 0.45, fo);
+  R3.flash.intensity = p.dead ? 6 : lerp(26, 44, fo);
   R3.nearLight.position.set(p.x, 1.5, p.y);
   R3.flashT -= dt;
   R3.flashSprite.material.opacity = R3.flashT > 0 ? 0.9 : 0;
@@ -722,7 +729,7 @@ function r3Frame(dt, mode) {
   for (const l of G.loot) {
     const o = R3.lootObj.get(l.id);
     if (!o) continue;
-    o.visible = !l.taken && Math.hypot(l.x - p.x, l.y - p.y) < VIEW_R && simCanSee(l.x, l.y);
+    o.visible = !l.taken && simCanSee(l.x, l.y);
     if (o.userData.card) { o.userData.card.rotation.y = t * 2; o.userData.stripe.rotation.y = t * 2; o.userData.card.position.y = o.userData.stripe.position.y = 0.5 + Math.sin(t * 3) * 0.08; }
   }
 
@@ -731,7 +738,7 @@ function r3Frame(dt, mode) {
     let m = R3.zm.get(z.id);
     const d = Math.hypot(z.x - p.x, z.y - p.y);
     if (!m) { m = zombieModel(z); R3.zm.set(z.id, m); R3.scene.add(m.root); }
-    const vis = z.dead ? (z.everSeen && d < 20) : (d < VIEW_R + 1 && (d < NEAR_R || simCanSee(z.x, z.y)));
+    const vis = z.dead ? (z.everSeen && d < 22) : (d < NEAR_R || simCanSee(z.x, z.y));
     m.root.visible = vis;
     if (!vis) { if (m.bar) m.bar.visible = false; continue; }
     m.root.position.set(z.x, 0, z.y);
@@ -779,13 +786,22 @@ function r3Frame(dt, mode) {
   const showLaser = p.aiming && !p.dead && mode === 'play';
   R3.laser.visible = showLaser;
   if (showLaser) {
+    // unruhige Hand: Laser zittert sichtbar; ruhige Hand: Laser steht still und leuchtet kräftig
+    const st = p.steady || 0, wob = (1 - st) * (Math.sin(t * 7.3) * 0.028 + Math.sin(t * 13.1) * 0.014);
+    const lc = Math.cos(p.ang + wob), ls = Math.sin(p.ang + wob);
     const m = muzzle(), h = simAimDist();
-    R3.laser.position.set(m.x + ca * h.d / 2, 1.32, m.y + sa * h.d / 2);
-    R3.laser.scale.set(0.02, 0.02, Math.max(0.05, h.d));
-    R3.laser.rotation.set(0, Math.atan2(ca, sa), 0);
-    R3.laser.material.color.set(h.z ? '#ff2a2a' : '#ff6a3a');
-    R3.laser.material.opacity = h.z ? 0.55 : 0.25;
+    R3.laser.position.set(m.x + lc * h.d / 2, 1.32, m.y + ls * h.d / 2);
+    R3.laser.scale.set(0.02 + st * 0.01, 0.02 + st * 0.01, Math.max(0.05, h.d));
+    R3.laser.rotation.set(0, Math.atan2(lc, ls), 0);
+    R3.laser.material.color.set(st > 0.95 ? '#ff1a1a' : h.z ? '#ff3a2a' : '#ff7a3a');
+    R3.laser.material.opacity = 0.18 + st * 0.5 + (h.z ? 0.15 : 0);
+    // Laserpunkt am Ziel
+    R3.laserDot.position.set(m.x + lc * h.d, h.z ? 1.3 : 1.32, m.y + ls * h.d);
+    const ds = (h.z ? 0.5 : 0.32) * (1.25 - st * 0.4);
+    R3.laserDot.scale.set(ds, ds, 1);
+    R3.laserDot.material.opacity = 0.45 + st * 0.55;
   }
+  R3.laserDot.visible = showLaser;
 
   // Leuchtspuren & Partikel
   for (const tr of R3.tracers) if (tr.t > 0) { tr.t -= dt; tr.m.material.opacity = Math.max(0, tr.t / 0.07) * 0.9; if (tr.t <= 0) tr.m.visible = false; }
