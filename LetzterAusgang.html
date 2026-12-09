@@ -141,7 +141,7 @@
   <div id="touchHint"><span>◀ links ziehen: laufen</span><span id="hintR">rechts ziehen: zielen · loslassen: Schuss ▶</span></div>
 </div>
 <div id="banner"></div>
-<div id="version">Version 26 · 09.12.2026 10:47</div>
+<div id="version">Version 27 · 09.12.2026 10:49</div>
 
 <div class="overlay" id="menuBox">
   <div class="logo">LETZTER AUSGANG<small>ENTKOMME, SOLANGE DU KANNST</small></div>
@@ -203,7 +203,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
 
 </script>
 <script>
-const GAME_VERSION = 26;
+const GAME_VERSION = 27;
 'use strict';
 /* ===== rng.js ===== */
 /* =========================================================
@@ -3218,6 +3218,14 @@ function zombieModel(z) {
 }
 
 /* ---------- Animation ---------- */
+// Schrittfrequenz passend zum Tempo: Ein Schritt bewegt den Körper um die Schrittlänge
+// 2·Beinlänge·sin(Ausschlag); ein ganzer Zyklus (2π) sind zwei Schritte.
+const LEG_LEN = 0.89;
+function stepRate(speed, amp) {
+  if (speed < 0.03) return 0;
+  const stride = Math.max(0.06, 2 * LEG_LEN * Math.sin(amp));
+  return Math.PI * speed / stride;
+}
 // Gehzyklus mit Kniebeugung; a = Stärke 0..1 (abhängig vom Tempo)
 function walkCycle(m, a, limp = 0) {
   const s = Math.sin(m.phase), c = Math.cos(m.phase);
@@ -3292,9 +3300,10 @@ function animPlayer(pm, p, dt, t) {
   pm.hipYaw = (pm.hipYaw || 0) + (legYaw - (pm.hipYaw || 0)) * Math.min(1, dt * 10);
   const fwd = Math.cos(rel) * a, side = Math.sin(rel) * a;
   // Schritte: ruhig und gleitend
-  pm.phase += dt * (2.2 + spd * 3.0) * (back ? -1 : 1);
+  const amp = 0.55 * Math.pow(a, 0.7);                              // Beinausschlag (rad)
+  pm.phase += dt * stepRate(spd, amp) * (back ? -1 : 1);           // Füße rutschen nicht
   const s = Math.sin(pm.phase), c = Math.cos(pm.phase);
-  pm.thL.rotation.x = s * 0.5 * a; pm.thR.rotation.x = -s * 0.5 * a;
+  pm.thL.rotation.x = s * amp; pm.thR.rotation.x = -s * amp;
   pm.knL.rotation.x = Math.max(0, Math.sin(pm.phase + (back ? -1.7 : 1.7))) * 0.85 * a + 0.08 * a;
   pm.knR.rotation.x = Math.max(0, Math.sin(pm.phase + (back ? -1.7 : 1.7) + Math.PI)) * 0.85 * a + 0.08 * a;
   pm.body.position.y = Math.abs(c) * 0.018 * a;                           // leichtes Federn (Füße bleiben über dem Boden)
@@ -3397,8 +3406,9 @@ function animZombie(m, z, dt, t) {
   }
   const spd = z.spd, runner = z.type === 'runner', brute = z.type === 'brute';
   const a = Math.min(1, spd / (runner ? 2.4 : 1.2));
-  m.phase += dt * (runner ? 3 + spd * 3.2 : 1.6 + spd * 2.6);
-  walkCycle(m, a * (runner ? 1 : 0.75), m.limp);
+  const za = a * (runner ? 1 : 0.75);
+  m.phase += dt * (stepRate(spd, 0.6 * za) + 0.4);           // +0,4: leichtes Schwanken auch im Stehen
+  walkCycle(m, za, m.limp);
   // Haltung: gekrümmt, schwankend
   m.torso.rotation.x = m.hunch + Math.sin(m.phase * 0.5 + off) * 0.06;
   m.torso.rotation.z = Math.sin(m.phase * 0.5) * 0.08 + m.limp * 0.08;
