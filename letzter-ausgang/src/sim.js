@@ -266,7 +266,7 @@ function rayHit(x, y, dx, dy, maxD) {
   for (const z of G.zs) {
     if (z.dead) continue;
     const rr = z.r + 0.1, ox = z.x - x, oy = z.y - y, t = ox * dx + oy * dy;
-    if (t < 0 || t > bd + rr) continue;
+    if (t < -rr || t > bd + rr) continue;
     const p2 = ox * ox + oy * oy - t * t;
     if (p2 > rr * rr) continue;
     const th = t - Math.sqrt(rr * rr - p2);
@@ -285,7 +285,7 @@ function rayHitAll(x, y, dx, dy, maxD) {
   for (const z of G.zs) {
     if (z.dead) continue;
     const rr = z.r + 0.1, ox = z.x - x, oy = z.y - y, t = ox * dx + oy * dy;
-    if (t < 0 || t > wd + rr) continue;
+    if (t < -rr || t > wd + rr) continue;                       // auch Zombies, die an der Figur kleben
     const p2 = ox * ox + oy * oy - t * t;
     if (p2 > rr * rr) continue;
     const th = Math.max(0, t - Math.sqrt(rr * rr - p2));
@@ -302,8 +302,9 @@ function shoot() {
   const headChance = lerp(W.headMin, W.headMax, st);
   p.bloom = Math.min(p.bloom + (W.pellets > 1 ? 0.01 : 0.02), 0.08);
   p.steady = st * W.recoil;                                 // Rückstoß: Hand muss sich neu beruhigen
-  const m = muzzle();
-  const start = los(p.x, p.y, m.x, m.y) ? m : { x: p.x, y: p.y };   // Mündung steckt nicht in der Wand
+  // Die Kugel startet in der Körpermitte (sonst flöge sie bei langen Waffen an nahen Zombies vorbei);
+  // die Leuchtspur beginnt sichtbar an der Mündung.
+  const start = { x: p.x, y: p.y }, mLen = W.len;
   G.stats.shots++;
   let anyHit = false;
   for (let k = 0; k < W.pellets; k++) {
@@ -313,7 +314,8 @@ function shoot() {
     const n = Math.min(hits.length, 1 + W.pierce);
     const stopped = n === 1 + W.pierce;                       // Kugel steckt im letzten Zombie
     const endD = stopped ? hits[n - 1].d : wd;
-    G.ev.push({ t: 'shot', first: k === 0, snd: W.sound, x: start.x, y: start.y, ex: start.x + dx * endD, ey: start.y + dy * endD, hit: n > 0, wall: !stopped && wd < W.range, dx, dy });
+    const vis0 = Math.min(mLen, endD * 0.6);                    // Spur ab der Mündung (oder kürzer, wenn das Ziel näher ist)
+    G.ev.push({ t: 'shot', first: k === 0, snd: W.sound, x: start.x + dx * vis0, y: start.y + dy * vis0, ex: start.x + dx * endD, ey: start.y + dy * endD, hit: n > 0, wall: !stopped && wd < W.range, dx, dy });
     for (let i = 0; i < n; i++) {
       const z = hits[i].z;
       anyHit = true;
@@ -488,7 +490,7 @@ function updatePlayer(dt, inp) {
   // Automatik: trifft der Laser einen sichtbaren Zombie, wird nach kurzer Reaktionszeit geschossen
   let autoHit = false;
   if (inp.autoFire && inp.aim) {
-    const m = muzzle(), h = rayHit(m.x, m.y, Math.cos(p.ang), Math.sin(p.ang), W.range);
+    const h = rayHit(p.x, p.y, Math.cos(p.ang), Math.sin(p.ang), W.range);
     autoHit = !!(h.z && h.z.state !== 'lying' && simCanSee(h.z.x, h.z.y));
   }
   p.autoT = autoHit ? p.autoT + dt : 0;
@@ -726,6 +728,8 @@ function simUpdate(dt, inp) {
 
 // Abstand bis zum Ziel in Blickrichtung (Laserlinie)
 function simAimDist() {
-  const p = G.p, m = muzzle();
-  return rayHit(m.x, m.y, Math.cos(p.ang), Math.sin(p.ang), Math.min(curW().range, 24));
+  // aus der Körpermitte; d wird auf den Abstand ab der Mündung umgerechnet (für die Laserlinie)
+  const p = G.p, W = curW(), h = rayHit(p.x, p.y, Math.cos(p.ang), Math.sin(p.ang), Math.min(W.range, 24));
+  h.d = Math.max(0.05, h.d - W.len);
+  return h;
 }
