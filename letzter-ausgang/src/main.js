@@ -177,6 +177,22 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 
+// Update-Prüfung: Safari hält die Seite bis zu 10 min im Speicher. Ist online eine neuere Version,
+// erscheint im Menü ein Knopf, der sie unter einer neuen Adresse (…?v=Nummer) frisch lädt.
+function checkUpdate() {
+  if (location.protocol === 'file:') return;
+  fetch('LetzterAusgang.version.txt?t=' + Date.now(), { cache: 'no-store' })
+    .then(r => r.ok ? r.text() : '')
+    .then(t => {
+      const v = parseInt(t, 10);
+      if (!(v > GAME_VERSION)) return;
+      const b = $('bUpdate');
+      b.textContent = `⬆ Neue Version ${v} laden`;
+      b.classList.remove('hidden');
+      b.onclick = () => location.replace(location.pathname + '?v=' + v);
+    })
+    .catch(() => { });
+}
 function boot() {
   const cv = $('c');
   SET.manual = !SET.manual; toggleManual();   // Beschriftungen setzen
@@ -206,6 +222,8 @@ function boot() {
   window.addEventListener('orientationchange', () => setTimeout(r3Resize, 300));
   document.addEventListener('visibilitychange', () => { if (document.hidden) pause(true); });
   menu();
+  checkUpdate();
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) checkUpdate(); });
   requestAnimationFrame(t => { last = t; frame(t); });
 }
 boot();

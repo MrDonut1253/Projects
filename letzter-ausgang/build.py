@@ -24,6 +24,9 @@ except Exception:
 stamp = datetime.now(ZoneInfo('Europe/Berlin')).strftime('%d.%m.%Y %H:%M')
 version = f'Version {n} · {stamp}'
 tpl = tpl.replace('<!--VERSION-->', version)
+game = f'const GAME_VERSION = {n};\n' + game
+# winzige Datei, über die das Spiel prüft, ob es eine neuere Version gibt
+(ROOT.parent / 'LetzterAusgang.version.txt').write_text(str(n), encoding='utf-8')
 
 out = tpl.replace('<!--THREE-->', '<script>' + three + '</script>').replace('<!--GAME-->', '<script>\n' + game + '\n</script>')
 target = ROOT.parent / 'LetzterAusgang.html'

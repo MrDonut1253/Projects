@@ -141,11 +141,12 @@
   <div id="touchHint"><span>◀ links ziehen: laufen</span><span id="hintR">rechts ziehen: zielen · loslassen: Schuss ▶</span></div>
 </div>
 <div id="banner"></div>
-<div id="version">Version 19 · 09.12.2026 10:03</div>
+<div id="version">Version 20 · 09.12.2026 10:08</div>
 
 <div class="overlay" id="menuBox">
   <div class="logo">LETZTER AUSGANG<small>ENTKOMME, SOLANGE DU KANNST</small></div>
   <div class="col">
+    <button class="btn hidden" id="bUpdate" style="background:linear-gradient(#3a8ee6,#1f5fb0);box-shadow:0 5px 0 #143e74">⬆ Neue Version laden</button>
     <button class="btn green hidden" id="bContinue">▶ Weiter</button>
     <button class="btn" id="bNew">Neues Spiel</button>
     <button class="btn grey" id="bQuality">Grafik: Hoch</button>
@@ -202,6 +203,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
 
 </script>
 <script>
+const GAME_VERSION = 20;
 'use strict';
 /* ===== rng.js ===== */
 /* =========================================================
@@ -3014,6 +3016,22 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 
+// Update-Prüfung: Safari hält die Seite bis zu 10 min im Speicher. Ist online eine neuere Version,
+// erscheint im Menü ein Knopf, der sie unter einer neuen Adresse (…?v=Nummer) frisch lädt.
+function checkUpdate() {
+  if (location.protocol === 'file:') return;
+  fetch('LetzterAusgang.version.txt?t=' + Date.now(), { cache: 'no-store' })
+    .then(r => r.ok ? r.text() : '')
+    .then(t => {
+      const v = parseInt(t, 10);
+      if (!(v > GAME_VERSION)) return;
+      const b = $('bUpdate');
+      b.textContent = `⬆ Neue Version ${v} laden`;
+      b.classList.remove('hidden');
+      b.onclick = () => location.replace(location.pathname + '?v=' + v);
+    })
+    .catch(() => { });
+}
 function boot() {
   const cv = $('c');
   SET.manual = !SET.manual; toggleManual();   // Beschriftungen setzen
@@ -3043,6 +3061,8 @@ function boot() {
   window.addEventListener('orientationchange', () => setTimeout(r3Resize, 300));
   document.addEventListener('visibilitychange', () => { if (document.hidden) pause(true); });
   menu();
+  checkUpdate();
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) checkUpdate(); });
   requestAnimationFrame(t => { last = t; frame(t); });
 }
 boot();
