@@ -48,7 +48,8 @@ for (let run = 0; run < 40; run++) {
     if (!Number.isFinite(p.x)) throw new Error('Spieler-Position kaputt');
     // nicht in Wänden stecken
     const bi = Math.floor(p.y) * W + Math.floor(p.x);
-    if (L.block[bi] !== 0) throw new Error(`Spieler steckt in Block ${L.block[bi]} bei ${p.x},${p.y}`);
+    if (L.grid[bi] === 1) throw new Error(`Spieler steckt in einer Wand bei ${p.x},${p.y}`);
+    for (const r of L.rects) if (p.x > r.x0 + 0.01 && p.x < r.x1 - 0.01 && p.y > r.y0 + 0.01 && p.y < r.y1 - 0.01) throw new Error(`Spieler steckt in einem Möbel bei ${p.x},${p.y}`);
     frames++;
   }
   totalFrames += frames;

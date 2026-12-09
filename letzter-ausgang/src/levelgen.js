@@ -40,25 +40,27 @@ const THEMES = {
 const THEME_ORDER = ['buero', 'lager', 'klinik', 'wohnblock', 'bunker'];
 
 // w = Länge an der Wand entlang, h = Tiefe in den Raum
+// col = Hitboxen passend zum Modell (lokal: x entlang der Länge, z in die Tiefe, Rückseite bei -z,
+//       Ursprung in der Mitte der Grundfläche) – Stühle haben absichtlich keine
 const PROP_DEFS = {
-  desk: { w: 2, h: 1, tall: false },
-  table: { w: 2, h: 2, tall: false },
-  shelf: { w: 2, h: 1, tall: true },
-  rack: { w: 3, h: 1, tall: true },
-  locker: { w: 1, h: 1, tall: true },
-  cabinet: { w: 1, h: 1, tall: false },
-  crate: { w: 1, h: 1, tall: false },
-  crates: { w: 1, h: 1, tall: true },
-  pallet: { w: 2, h: 2, tall: false },
-  bed: { w: 2, h: 1, tall: false },
-  sofa: { w: 2, h: 1, tall: false },
-  counter: { w: 2, h: 1, tall: false },
-  fridge: { w: 1, h: 1, tall: true },
-  toilet: { w: 1, h: 1, tall: false },
-  barrel: { w: 1, h: 1, tall: false },
-  plant: { w: 1, h: 1, tall: false },
-  optable: { w: 2, h: 1, tall: false },
-  bunk: { w: 2, h: 1, tall: true }
+  desk: { w: 2, h: 1, tall: false, col: [[-0.92, -0.43, 0.92, 0.31]] },
+  table: { w: 2, h: 2, tall: false, col: [[-0.88, -0.58, 0.88, 0.58]] },
+  shelf: { w: 2, h: 1, tall: true, col: [[-1, -0.47, 1, 0.06]] },
+  rack: { w: 3, h: 1, tall: true, col: [[-1.5, -0.45, 1.5, 0.42]] },
+  locker: { w: 1, h: 1, tall: true, col: [[-0.43, -0.48, 0.43, 0.12]] },
+  cabinet: { w: 1, h: 1, tall: false, col: [[-0.43, -0.46, 0.43, 0.16]] },
+  crate: { w: 1, h: 1, tall: false, col: [[-0.44, -0.44, 0.44, 0.44]] },
+  crates: { w: 1, h: 1, tall: true, col: [[-0.44, -0.44, 0.44, 0.44]] },
+  pallet: { w: 2, h: 2, tall: false, col: [[-0.9, -0.9, 0.9, 0.9]] },
+  bed: { w: 2, h: 1, tall: false, col: [[-0.94, -0.45, 0.94, 0.45]] },
+  sofa: { w: 2, h: 1, tall: false, col: [[-0.95, -0.4, 0.95, 0.45]] },
+  counter: { w: 2, h: 1, tall: false, col: [[-1, -0.46, 1, 0.26]] },
+  fridge: { w: 1, h: 1, tall: true, col: [[-0.4, -0.49, 0.4, 0.19]] },
+  toilet: { w: 1, h: 1, tall: false, col: [[-0.22, -0.45, 0.22, 0.22], [0.44, -0.5, 0.5, 0.4]] },
+  barrel: { w: 1, h: 1, tall: false, col: [[-0.31, -0.31, 0.31, 0.31]] },
+  plant: { w: 1, h: 1, tall: false, col: [[-0.2, -0.2, 0.2, 0.2]] },
+  optable: { w: 2, h: 1, tall: false, col: [[-0.85, -0.35, 0.85, 0.35]] },
+  bunk: { w: 2, h: 1, tall: true, col: [[-0.96, -0.41, 0.96, 0.41]] }
 };
 
 // Raumarten: Möbel [typ, gewicht, platzierung], Dichte (Möbel pro m²), Beute-Faktor, Bodenfarbe
@@ -447,7 +449,25 @@ function generateLevel(seed, levelNo) {
     }
   }
 
+  /* ---------- 10. Hitboxen der Möbel ---------- */
+  // Welt: x wie Raster-x, y wie Raster-y. Drehung wie in der Grafik: (lx, lz) -> (lx·cos + lz·sin, -lx·sin + lz·cos)
+  const rects = [], cellRects = new Map();
+  for (const pr of props) {
+    const c = Math.cos(pr.rot), sn = Math.sin(pr.rot);
+    for (const [ax, az, bx, bz] of PROP_DEFS[pr.type].col) {
+      const pts = [[ax, az], [bx, az], [bx, bz], [ax, bz]].map(([lx, lz]) => [pr.cx + lx * c + lz * sn, pr.cy - lx * sn + lz * c]);
+      const r = { x0: Math.min(...pts.map(q => q[0])), y0: Math.min(...pts.map(q => q[1])), x1: Math.max(...pts.map(q => q[0])), y1: Math.max(...pts.map(q => q[1])), tall: pr.tall };
+      const ri = rects.push(r) - 1;
+      for (let y = Math.floor(r.y0); y <= Math.floor(r.y1 - 1e-6); y++) for (let x = Math.floor(r.x0); x <= Math.floor(r.x1 - 1e-6); x++) {
+        const i = idx(x, y);
+        if (!cellRects.has(i)) cellRects.set(i, []);
+        cellRects.get(i).push(ri);
+      }
+    }
+  }
+
   return {
+    rects, cellRects,
     seed, levelNo, themeId, theme: th, W, H, grid, block, room, rooms, doors, props, lamps, loot, zombies, decor,
     start, exit, key, startRoom: startRoom.id, exitRoom: exitRoom.id, keyRoom: keyRoom.id, zCount
   };

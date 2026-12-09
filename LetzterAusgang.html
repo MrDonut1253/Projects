@@ -141,7 +141,7 @@
   <div id="touchHint"><span>◀ links ziehen: laufen</span><span id="hintR">rechts ziehen: zielen · loslassen: Schuss ▶</span></div>
 </div>
 <div id="banner"></div>
-<div id="version">Version 20 · 09.12.2026 10:08</div>
+<div id="version">Version 21 · 09.12.2026 10:14</div>
 
 <div class="overlay" id="menuBox">
   <div class="logo">LETZTER AUSGANG<small>ENTKOMME, SOLANGE DU KANNST</small></div>
@@ -203,7 +203,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
 
 </script>
 <script>
-const GAME_VERSION = 20;
+const GAME_VERSION = 21;
 'use strict';
 /* ===== rng.js ===== */
 /* =========================================================
@@ -380,25 +380,27 @@ const THEMES = {
 const THEME_ORDER = ['buero', 'lager', 'klinik', 'wohnblock', 'bunker'];
 
 // w = Länge an der Wand entlang, h = Tiefe in den Raum
+// col = Hitboxen passend zum Modell (lokal: x entlang der Länge, z in die Tiefe, Rückseite bei -z,
+//       Ursprung in der Mitte der Grundfläche) – Stühle haben absichtlich keine
 const PROP_DEFS = {
-  desk: { w: 2, h: 1, tall: false },
-  table: { w: 2, h: 2, tall: false },
-  shelf: { w: 2, h: 1, tall: true },
-  rack: { w: 3, h: 1, tall: true },
-  locker: { w: 1, h: 1, tall: true },
-  cabinet: { w: 1, h: 1, tall: false },
-  crate: { w: 1, h: 1, tall: false },
-  crates: { w: 1, h: 1, tall: true },
-  pallet: { w: 2, h: 2, tall: false },
-  bed: { w: 2, h: 1, tall: false },
-  sofa: { w: 2, h: 1, tall: false },
-  counter: { w: 2, h: 1, tall: false },
-  fridge: { w: 1, h: 1, tall: true },
-  toilet: { w: 1, h: 1, tall: false },
-  barrel: { w: 1, h: 1, tall: false },
-  plant: { w: 1, h: 1, tall: false },
-  optable: { w: 2, h: 1, tall: false },
-  bunk: { w: 2, h: 1, tall: true }
+  desk: { w: 2, h: 1, tall: false, col: [[-0.92, -0.43, 0.92, 0.31]] },
+  table: { w: 2, h: 2, tall: false, col: [[-0.88, -0.58, 0.88, 0.58]] },
+  shelf: { w: 2, h: 1, tall: true, col: [[-1, -0.47, 1, 0.06]] },
+  rack: { w: 3, h: 1, tall: true, col: [[-1.5, -0.45, 1.5, 0.42]] },
+  locker: { w: 1, h: 1, tall: true, col: [[-0.43, -0.48, 0.43, 0.12]] },
+  cabinet: { w: 1, h: 1, tall: false, col: [[-0.43, -0.46, 0.43, 0.16]] },
+  crate: { w: 1, h: 1, tall: false, col: [[-0.44, -0.44, 0.44, 0.44]] },
+  crates: { w: 1, h: 1, tall: true, col: [[-0.44, -0.44, 0.44, 0.44]] },
+  pallet: { w: 2, h: 2, tall: false, col: [[-0.9, -0.9, 0.9, 0.9]] },
+  bed: { w: 2, h: 1, tall: false, col: [[-0.94, -0.45, 0.94, 0.45]] },
+  sofa: { w: 2, h: 1, tall: false, col: [[-0.95, -0.4, 0.95, 0.45]] },
+  counter: { w: 2, h: 1, tall: false, col: [[-1, -0.46, 1, 0.26]] },
+  fridge: { w: 1, h: 1, tall: true, col: [[-0.4, -0.49, 0.4, 0.19]] },
+  toilet: { w: 1, h: 1, tall: false, col: [[-0.22, -0.45, 0.22, 0.22], [0.44, -0.5, 0.5, 0.4]] },
+  barrel: { w: 1, h: 1, tall: false, col: [[-0.31, -0.31, 0.31, 0.31]] },
+  plant: { w: 1, h: 1, tall: false, col: [[-0.2, -0.2, 0.2, 0.2]] },
+  optable: { w: 2, h: 1, tall: false, col: [[-0.85, -0.35, 0.85, 0.35]] },
+  bunk: { w: 2, h: 1, tall: true, col: [[-0.96, -0.41, 0.96, 0.41]] }
 };
 
 // Raumarten: Möbel [typ, gewicht, platzierung], Dichte (Möbel pro m²), Beute-Faktor, Bodenfarbe
@@ -787,7 +789,25 @@ function generateLevel(seed, levelNo) {
     }
   }
 
+  /* ---------- 10. Hitboxen der Möbel ---------- */
+  // Welt: x wie Raster-x, y wie Raster-y. Drehung wie in der Grafik: (lx, lz) -> (lx·cos + lz·sin, -lx·sin + lz·cos)
+  const rects = [], cellRects = new Map();
+  for (const pr of props) {
+    const c = Math.cos(pr.rot), sn = Math.sin(pr.rot);
+    for (const [ax, az, bx, bz] of PROP_DEFS[pr.type].col) {
+      const pts = [[ax, az], [bx, az], [bx, bz], [ax, bz]].map(([lx, lz]) => [pr.cx + lx * c + lz * sn, pr.cy - lx * sn + lz * c]);
+      const r = { x0: Math.min(...pts.map(q => q[0])), y0: Math.min(...pts.map(q => q[1])), x1: Math.max(...pts.map(q => q[0])), y1: Math.max(...pts.map(q => q[1])), tall: pr.tall };
+      const ri = rects.push(r) - 1;
+      for (let y = Math.floor(r.y0); y <= Math.floor(r.y1 - 1e-6); y++) for (let x = Math.floor(r.x0); x <= Math.floor(r.x1 - 1e-6); x++) {
+        const i = idx(x, y);
+        if (!cellRects.has(i)) cellRects.set(i, []);
+        cellRects.get(i).push(ri);
+      }
+    }
+  }
+
   return {
+    rects, cellRects,
     seed, levelNo, themeId, theme: th, W, H, grid, block, room, rooms, doors, props, lamps, loot, zombies, decor,
     start, exit, key, startRoom: startRoom.id, exitRoom: exitRoom.id, keyRoom: keyRoom.id, zCount
   };
@@ -879,6 +899,22 @@ function cellOpaque(cx, cy) {
   if (cx < 0 || cy < 0 || cx >= L.W || cy >= L.H) return true;
   return L.block[cy * L.W + cx] === B_TALL;
 }
+// Wand (oder verschlossener Ausgang): ganze Zelle massiv. Möbel haben eigene, kleinere Hitboxen.
+function cellWall(cx, cy) {
+  const L = G.L;
+  if (cx < 0 || cy < 0 || cx >= L.W || cy >= L.H) return true;
+  const i = cy * L.W + cx;
+  return L.grid[i] === C_WALL || (L.grid[i] === C_EXIT && L.block[i] !== B_FREE);
+}
+// Strahl gegen Rechteck (Slab-Test): Eintrittsabstand oder -1
+function rayRect(x0, y0, dx, dy, r) {
+  let t0 = -1e9, t1 = 1e9;
+  if (Math.abs(dx) < 1e-9) { if (x0 < r.x0 || x0 > r.x1) return -1; }
+  else { let a = (r.x0 - x0) / dx, b = (r.x1 - x0) / dx; if (a > b) { const q = a; a = b; b = q; } t0 = Math.max(t0, a); t1 = Math.min(t1, b); }
+  if (Math.abs(dy) < 1e-9) { if (y0 < r.y0 || y0 > r.y1) return -1; }
+  else { let a = (r.y0 - y0) / dy, b = (r.y1 - y0) / dy; if (a > b) { const q = a; a = b; b = q; } t0 = Math.max(t0, a); t1 = Math.min(t1, b); }
+  return t1 >= Math.max(t0, 0) ? Math.max(t0, 0) : -1;
+}
 // Strahl durchs Raster (Amanatides-Woo): Abstand bis zur ersten undurchsichtigen Zelle
 function rayDist(x0, y0, dx, dy, maxD, mark) {
   let cx = Math.floor(x0), cy = Math.floor(y0);
@@ -893,7 +929,16 @@ function rayDist(x0, y0, dx, dy, maxD, mark) {
     if (tMX < tMY) { cx += stepX; t = tMX; tMX += tDX; } else { cy += stepY; t = tMY; tMY += tDY; }
     if (t > maxD) return maxD;
     if (mark && cx >= 0 && cy >= 0 && cx < W && cy < G.L.H) mark[cy * W + cx] = 1;
-    if (cellOpaque(cx, cy)) return t;
+    if (cellWall(cx, cy)) return t;
+    if (cellOpaque(cx, cy)) {
+      // hohes Möbelstück: nur wo es wirklich steht
+      const list = G.L.cellRects.get(cy * W + cx);
+      if (list) {
+        let best = 1e9;
+        for (const ri of list) { const r = G.L.rects[ri]; if (!r.tall) continue; const h = rayRect(x0, y0, dx, dy, r); if (h >= 0 && h < best) best = h; }
+        if (best <= maxD && best < 1e8) return best;
+      }
+    }
   }
   return maxD;
 }
@@ -908,7 +953,12 @@ function collide(e, r) {
   for (let it = 0; it < 2; it++) {
     const x0 = Math.floor(e.x - r), x1 = Math.floor(e.x + r), y0 = Math.floor(e.y - r), y1 = Math.floor(e.y + r);
     for (let cy = y0; cy <= y1; cy++) for (let cx = x0; cx <= x1; cx++) {
-      if (!cellBlocked(cx, cy)) continue;
+      if (!cellWall(cx, cy)) {
+        // Möbel: gegen ihre Hitboxen schieben
+        const list = G.L.cellRects.get(cy * G.L.W + cx);
+        if (list) for (const ri of list) pushOutRect(e, r, G.L.rects[ri]);
+        continue;
+      }
       const nx = clamp(e.x, cx, cx + 1), ny = clamp(e.y, cy, cy + 1);
       const dx = e.x - nx, dy = e.y - ny, d2 = dx * dx + dy * dy;
       if (d2 >= r * r) continue;
@@ -919,6 +969,16 @@ function collide(e, r) {
         if (m === l) e.x = cx - r; else if (m === rr) e.x = cx + 1 + r; else if (m === t) e.y = cy - r; else e.y = cy + 1 + r;
       }
     }
+  }
+}
+function pushOutRect(e, r, b) {
+  const nx = clamp(e.x, b.x0, b.x1), ny = clamp(e.y, b.y0, b.y1);
+  const dx = e.x - nx, dy = e.y - ny, d2 = dx * dx + dy * dy;
+  if (d2 >= r * r) return;
+  if (d2 > 1e-10) { const d = Math.sqrt(d2), k = (r - d) / d; e.x += dx * k; e.y += dy * k; }
+  else {
+    const l = e.x - b.x0, rr = b.x1 - e.x, t = e.y - b.y0, bb = b.y1 - e.y, m = Math.min(l, rr, t, bb);
+    if (m === l) e.x = b.x0 - r; else if (m === rr) e.x = b.x1 + r; else if (m === t) e.y = b.y0 - r; else e.y = b.y1 + r;
   }
 }
 function moveEnt(e, vx, vy, dt, r) {

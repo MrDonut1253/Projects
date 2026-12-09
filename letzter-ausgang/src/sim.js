@@ -81,6 +81,22 @@ function cellOpaque(cx, cy) {
   if (cx < 0 || cy < 0 || cx >= L.W || cy >= L.H) return true;
   return L.block[cy * L.W + cx] === B_TALL;
 }
+// Wand (oder verschlossener Ausgang): ganze Zelle massiv. Möbel haben eigene, kleinere Hitboxen.
+function cellWall(cx, cy) {
+  const L = G.L;
+  if (cx < 0 || cy < 0 || cx >= L.W || cy >= L.H) return true;
+  const i = cy * L.W + cx;
+  return L.grid[i] === C_WALL || (L.grid[i] === C_EXIT && L.block[i] !== B_FREE);
+}
+// Strahl gegen Rechteck (Slab-Test): Eintrittsabstand oder -1
+function rayRect(x0, y0, dx, dy, r) {
+  let t0 = -1e9, t1 = 1e9;
+  if (Math.abs(dx) < 1e-9) { if (x0 < r.x0 || x0 > r.x1) return -1; }
+  else { let a = (r.x0 - x0) / dx, b = (r.x1 - x0) / dx; if (a > b) { const q = a; a = b; b = q; } t0 = Math.max(t0, a); t1 = Math.min(t1, b); }
+  if (Math.abs(dy) < 1e-9) { if (y0 < r.y0 || y0 > r.y1) return -1; }
+  else { let a = (r.y0 - y0) / dy, b = (r.y1 - y0) / dy; if (a > b) { const q = a; a = b; b = q; } t0 = Math.max(t0, a); t1 = Math.min(t1, b); }
+  return t1 >= Math.max(t0, 0) ? Math.max(t0, 0) : -1;
+}
 // Strahl durchs Raster (Amanatides-Woo): Abstand bis zur ersten undurchsichtigen Zelle
 function rayDist(x0, y0, dx, dy, maxD, mark) {
   let cx = Math.floor(x0), cy = Math.floor(y0);
@@ -95,7 +111,16 @@ function rayDist(x0, y0, dx, dy, maxD, mark) {
     if (tMX < tMY) { cx += stepX; t = tMX; tMX += tDX; } else { cy += stepY; t = tMY; tMY += tDY; }
     if (t > maxD) return maxD;
     if (mark && cx >= 0 && cy >= 0 && cx < W && cy < G.L.H) mark[cy * W + cx] = 1;
-    if (cellOpaque(cx, cy)) return t;
+    if (cellWall(cx, cy)) return t;
+    if (cellOpaque(cx, cy)) {
+      // hohes Möbelstück: nur wo es wirklich steht
+      const list = G.L.cellRects.get(cy * W + cx);
+      if (list) {
+        let best = 1e9;
+        for (const ri of list) { const r = G.L.rects[ri]; if (!r.tall) continue; const h = rayRect(x0, y0, dx, dy, r); if (h >= 0 && h < best) best = h; }
+        if (best <= maxD && best < 1e8) return best;
+      }
+    }
   }
   return maxD;
 }
@@ -110,7 +135,12 @@ function collide(e, r) {
   for (let it = 0; it < 2; it++) {
     const x0 = Math.floor(e.x - r), x1 = Math.floor(e.x + r), y0 = Math.floor(e.y - r), y1 = Math.floor(e.y + r);
     for (let cy = y0; cy <= y1; cy++) for (let cx = x0; cx <= x1; cx++) {
-      if (!cellBlocked(cx, cy)) continue;
+      if (!cellWall(cx, cy)) {
+        // Möbel: gegen ihre Hitboxen schieben
+        const list = G.L.cellRects.get(cy * G.L.W + cx);
+        if (list) for (const ri of list) pushOutRect(e, r, G.L.rects[ri]);
+        continue;
+      }
       const nx = clamp(e.x, cx, cx + 1), ny = clamp(e.y, cy, cy + 1);
       const dx = e.x - nx, dy = e.y - ny, d2 = dx * dx + dy * dy;
       if (d2 >= r * r) continue;
@@ -121,6 +151,16 @@ function collide(e, r) {
         if (m === l) e.x = cx - r; else if (m === rr) e.x = cx + 1 + r; else if (m === t) e.y = cy - r; else e.y = cy + 1 + r;
       }
     }
+  }
+}
+function pushOutRect(e, r, b) {
+  const nx = clamp(e.x, b.x0, b.x1), ny = clamp(e.y, b.y0, b.y1);
+  const dx = e.x - nx, dy = e.y - ny, d2 = dx * dx + dy * dy;
+  if (d2 >= r * r) return;
+  if (d2 > 1e-10) { const d = Math.sqrt(d2), k = (r - d) / d; e.x += dx * k; e.y += dy * k; }
+  else {
+    const l = e.x - b.x0, rr = b.x1 - e.x, t = e.y - b.y0, bb = b.y1 - e.y, m = Math.min(l, rr, t, bb);
+    if (m === l) e.x = b.x0 - r; else if (m === rr) e.x = b.x1 + r; else if (m === t) e.y = b.y0 - r; else e.y = b.y1 + r;
   }
 }
 function moveEnt(e, vx, vy, dt, r) {
