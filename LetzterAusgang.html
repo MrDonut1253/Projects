@@ -141,7 +141,7 @@
   <div id="touchHint"><span>◀ links ziehen: laufen</span><span id="hintR">rechts ziehen: zielen · loslassen: Schuss ▶</span></div>
 </div>
 <div id="banner"></div>
-<div id="version">Version 29 · 09.12.2026 10:56</div>
+<div id="version">Version 30 · 09.12.2026 11:03</div>
 
 <div class="overlay" id="menuBox">
   <div class="logo">LETZTER AUSGANG<small>ENTKOMME, SOLANGE DU KANNST</small></div>
@@ -203,7 +203,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
 
 </script>
 <script>
-const GAME_VERSION = 29;
+const GAME_VERSION = 30;
 'use strict';
 /* ===== rng.js ===== */
 /* =========================================================
@@ -891,7 +891,7 @@ function makeZombie(type, x, y, state) {
     id: G.zid++, type, def: d, x, y, hp: d.hp, maxHp: d.hp, r: d.r, ang: Math.random() * TAU, state,
     alertT: 0, percT: Math.random() * 0.2, sees: false, inView: false, everSeen: false,
     atkT: 0, stagger: 0, wx: null, wy: null, wT: rnd(1, 4), groanT: rnd(3, 12), dead: false, deadT: 0,
-    riseT: 0, spd: 0, vx: 0, vy: 0, speedMul: rnd(0.85, 1.15), hitT: 0, lie: Math.random() < 0.5 ? 1 : -1
+    riseT: 0, spd: 0, vx: 0, vy: 0, navT: 0, navX: 0, navY: 0, direct: false, stuckT: 0, lastX: x, lastY: y, dodgeT: 0, dodge: 1, speedMul: rnd(0.85, 1.15), hitT: 0, lie: Math.random() < 0.5 ? 1 : -1
   };
 }
 
@@ -1013,6 +1013,54 @@ function computeFlow() {
 function flowAt(x, y) { const L = G.L; return G.flow[Math.floor(y) * L.W + Math.floor(x)]; }
 const DIRS8 = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
 const FLOW_DIR = [0, 0], CHASE_DIR = [0, 0];
+/* ---------- Wegfinder ----------
+   1) Direkt auf den Spieler nur, wenn die Bahn mit Körperbreite frei ist (keine Möbel/Wände).
+   2) Sonst dem Wegfeld folgen: mehrere Felder vorausschauen und den am weitesten entfernten Punkt
+      ansteuern, der direkt erreichbar ist (glatte Wege statt Rasterzickzack).
+   3) Steht der Zombie in einem Möbelfeld, startet er vom besten freien Nachbarfeld.
+   4) Feststecken erkennen und neu planen/ausweichen. */
+// freie Bahn von (x0,y0) nach (x1,y1) mit Breite r (prüft das Raster inkl. Möbelfelder)
+function walkable(x0, y0, x1, y1, r) {
+  const dx = x1 - x0, dy = y1 - y0, d = Math.hypot(dx, dy);
+  if (d < 1e-3) return true;
+  const n = Math.ceil(d / 0.25), nx = -dy / d * r, ny = dx / d * r;
+  for (let i = 1; i <= n; i++) {
+    const t = i / n, px = x0 + dx * t, py = y0 + dy * t;
+    if (cellBlocked(Math.floor(px), Math.floor(py)) || cellBlocked(Math.floor(px + nx), Math.floor(py + ny)) || cellBlocked(Math.floor(px - nx), Math.floor(py - ny))) return false;
+  }
+  return true;
+}
+const NAV_PTS = new Float32Array(20);
+// Zielpunkt entlang des Wegfelds; schreibt z.navX/z.navY, false wenn kein Weg
+function planNav(z) {
+  const L = G.L, W = L.W, f = G.flow;
+  let cx = Math.floor(z.x), cy = Math.floor(z.y);
+  if (f[cy * W + cx] < 0) {                      // im Möbel-/Sperrfeld: bestes freies Nachbarfeld
+    let best = 1e9, bx = 0, by = 0;
+    for (const [dx, dy] of DIRS8) { const v = f[(cy + dy) * W + cx + dx]; if (v >= 0 && v < best) { best = v; bx = dx; by = dy; } }
+    if (best === 1e9) return false;
+    cx += bx; cy += by;
+  }
+  let px = cx, py = cy, n = 0;
+  NAV_PTS[n++] = px + 0.5; NAV_PTS[n++] = py + 0.5;
+  for (let k = 0; k < 8; k++) {
+    const here = f[py * W + px];
+    if (here <= 0) break;
+    let best = here, bx = 0, by = 0;
+    for (const [dx, dy] of DIRS8) {
+      if (dx && dy && (cellBlocked(px + dx, py) || cellBlocked(px, py + dy))) continue;
+      const v = f[(py + dy) * W + px + dx];
+      if (v >= 0 && v < best) { best = v; bx = dx; by = dy; }
+    }
+    if (best === here) break;
+    px += bx; py += by;
+    NAV_PTS[n++] = px + 0.5; NAV_PTS[n++] = py + 0.5;
+  }
+  for (let i = n - 2; i >= 0; i -= 2) {
+    if (i === 0 || walkable(z.x, z.y, NAV_PTS[i], NAV_PTS[i + 1], z.r * 0.95)) { z.navX = NAV_PTS[i]; z.navY = NAV_PTS[i + 1]; return true; }
+  }
+  return false;
+}
 // weiche Bewegung: Geschwindigkeit nähert sich der Zielrichtung an (kein Zickzack an Rasterkanten)
 function zMove(z, dx, dy, s, dt) {
   const k = Math.min(1, dt * (z.type === 'runner' ? 5 : 7));
@@ -1370,6 +1418,7 @@ function updateZombies(dt) {
       const f = flowAt(z.x, z.y);
       if (z.state !== 'lying' && f >= 0 && f <= 2) z.sees = true;   // hört Schritte direkt nebenan
       if (z.sees && z.state !== 'lying') alertZombie(z, 7);
+      z.direct = (z.sees || d < 2.5) && d < 12 && walkable(z.x, z.y, p.x, p.y, z.r * 0.95);
     }
     if (z.state === 'lying') {
       if (d < 2.6 && !p.dead) alertZombie(z, 8);
@@ -1402,7 +1451,28 @@ function updateZombies(dt) {
       if (z.atkT > 0) z.atkT = 0;
       // Verfolgung: direkt bei Sichtkontakt, sonst über das Wegfeld
       let dir = null;
-      if (z.sees || (d < 1.5) || (!(dir = flowDir(z)) && z.inView)) { CHASE_DIR[0] = dx / d; CHASE_DIR[1] = dy / d; dir = CHASE_DIR; }
+      if (z.direct || d < 0.9) { CHASE_DIR[0] = dx / d; CHASE_DIR[1] = dy / d; dir = CHASE_DIR; }
+      else {
+        z.navT -= dt;
+        const nd = Math.hypot(z.navX - z.x, z.navY - z.y);
+        if (z.navT <= 0 || nd < 0.35) { z.navT = 0.25; if (!planNav(z)) z.navX = NaN; }
+        if (z.navX === z.navX) {
+          const tx = z.navX - z.x, ty = z.navY - z.y, td = Math.hypot(tx, ty) || 1;
+          CHASE_DIR[0] = tx / td; CHASE_DIR[1] = ty / td; dir = CHASE_DIR;
+        }
+      }
+      // Feststecken: kaum Bewegung trotz Verfolgung → neu planen und seitlich ausweichen
+      z.stuckT += dt;
+      if (z.stuckT > 0.5) {
+        if (Math.hypot(z.x - z.lastX, z.y - z.lastY) < 0.12 && d > 1.1) { z.dodgeT = 0.45; z.dodge = Math.random() < 0.5 ? 1 : -1; z.navT = 0; }
+        z.stuckT = 0; z.lastX = z.x; z.lastY = z.y;
+      }
+      if (dir && z.dodgeT > 0) {
+        z.dodgeT -= dt;
+        const ox = -dir[1] * z.dodge, oy = dir[0] * z.dodge;
+        CHASE_DIR[0] = dir[0] * 0.4 + ox * 0.9; CHASE_DIR[1] = dir[1] * 0.4 + oy * 0.9;
+        const l = Math.hypot(CHASE_DIR[0], CHASE_DIR[1]); CHASE_DIR[0] /= l; CHASE_DIR[1] /= l; dir = CHASE_DIR;
+      }
       if (dir) {
         let s = z.def.speed * z.speedMul * lvlMul * (z.stagger > 0 ? 0.25 : 1);
         if (z.type === 'runner' && !z.sees) s *= 0.75;
