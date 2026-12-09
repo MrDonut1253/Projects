@@ -82,7 +82,7 @@ function makeBaker(L, extra) {
         continue;
       }
       if (tg === -3) { e[i * 3] = e[i * 3 + 1] = e[i * 3 + 2] = 6; continue; }
-      if (tg === -4) { e[i * 3] = 2.6; e[i * 3 + 1] = 3.3; e[i * 3 + 2] = 5.4; continue; }   // Fensterglas (Mondlicht)
+      if (tg === -4) { e[i * 3] = 0.35; e[i * 3 + 1] = 0.5; e[i * 3 + 2] = 0.9; continue; }   // Fensterglas: nur ein leichter Nachthimmel-Schimmer
       const ls = byRoom.get(tg);
       if (!ls) continue;
       if (flickRoom.has(tg)) fl[i] = flickRoom.get(tg);

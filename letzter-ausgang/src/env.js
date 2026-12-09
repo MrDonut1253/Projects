@@ -126,12 +126,12 @@ function buildWalls(L, wg, PR, roomAt) {
         wg.tag = rid;
         wallRect(wg, fx, fz, n, -0.38, 0.38, 0.85, 2.0, 0.015, shade('#2b2f36', 1));      // Rahmen
         wg.tag = -4;                                                                      // Glas: Mondlicht
-        wallRect(wg, fx, fz, n, -0.32, 0.32, 0.91, 1.94, 0.02, shade('#8fa8d8', 1));
+        wallRect(wg, fx, fz, n, -0.32, 0.32, 0.91, 1.94, 0.02, shade('#2c3a58', 1));
         wg.tag = rid;
         wallRect(wg, fx, fz, n, -0.02, 0.02, 0.91, 1.94, 0.025, shade('#2b2f36', 1));    // Sprosse
         wallRect(wg, fx, fz, n, -0.32, 0.32, 1.4, 1.44, 0.025, shade('#2b2f36', 1));
         wallRect(wg, fx, fz, n, -0.42, 0.42, 0.8, 0.86, 0.05, shade('#3a3e45', 1));      // Fensterbank
-        moon.push({ room: rid, x: fx + nx * 1.0, y: 1.3, z: fz + nz * 1.0, hex: '#7896d8', I: 1.7 });
+        moon.push({ room: rid, x: fx + nx * 1.0, y: 1.3, z: fz + nz * 1.0, hex: '#6a86c8', I: 0.9 });
         continue;
       }
       // Wanddetails
