@@ -187,6 +187,7 @@ function computeFlow() {
 }
 function flowAt(x, y) { const L = G.L; return G.flow[Math.floor(y) * L.W + Math.floor(x)]; }
 const DIRS8 = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
+const FLOW_DIR = [0, 0], CHASE_DIR = [0, 0];
 function flowDir(z) {
   const L = G.L, W = L.W, cx = Math.floor(z.x), cy = Math.floor(z.y);
   const here = G.flow[cy * W + cx];
@@ -201,7 +202,8 @@ function flowDir(z) {
   }
   if (best === here) return null;
   const tx = cx + bx + 0.5 - z.x, ty = cy + by + 0.5 - z.y, d = Math.hypot(tx, ty) || 1;
-  return [tx / d, ty / d];
+  FLOW_DIR[0] = tx / d; FLOW_DIR[1] = ty / d;          // wiederverwendetes Array (kein Speicher-Müll)
+  return FLOW_DIR;
 }
 
 /* ---------- Sichtkegel ----------
@@ -566,8 +568,7 @@ function updateZombies(dt) {
       if (z.atkT > 0) z.atkT = 0;
       // Verfolgung: direkt bei Sichtkontakt, sonst über das Wegfeld
       let dir = null;
-      if (z.sees || (d < 1.5)) dir = [dx / d, dy / d];
-      else dir = flowDir(z) || (z.inView ? [dx / d, dy / d] : null);
+      if (z.sees || (d < 1.5) || (!(dir = flowDir(z)) && z.inView)) { CHASE_DIR[0] = dx / d; CHASE_DIR[1] = dy / d; dir = CHASE_DIR; }
       if (dir) {
         let s = z.def.speed * z.speedMul * lvlMul * (z.stagger > 0 ? 0.25 : 1);
         if (z.type === 'runner' && !z.sees) s *= 0.75;

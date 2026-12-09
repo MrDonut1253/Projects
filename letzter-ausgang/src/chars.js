@@ -236,7 +236,7 @@ const gunPt = (v, y, z) => v.set(0, z, -y);
 const GRIP = { pistol: [-0.07, -0.3, -0.02], magnum: [-0.07, -0.33, -0.02], smg: [-0.02, -0.52, -0.04], smgsd: [-0.02, -0.52, -0.04],
   shotgun: [-0.02, -0.66, 0.0], double: [-0.02, -0.56, 0.0], rifle: [-0.02, -0.68, 0.0], sniper: [-0.02, -0.72, 0.0] };
 const _ik = { t: new THREE.Vector3(), v: new THREE.Vector3(), u: new THREE.Vector3(), f: new THREE.Vector3(), w: new THREE.Vector3(), x: new THREE.Vector3(),
-  pole: new THREE.Vector3(), m: new THREE.Matrix4(), e: new THREE.Vector3() };
+  pole: new THREE.Vector3(), m: new THREE.Matrix4(), e: new THREE.Vector3(), y: new THREE.Vector3(), z: new THREE.Vector3() };
 // Zwei-Gelenk-IK: Schulter sh + Ellbogen el so drehen, dass die Hand (Unterarm-y -0.25) den Punkt (Torso-Koordinaten) erreicht
 function armIK(sh, el, target, side) {
   const A = 0.29, B = 0.25;
@@ -253,8 +253,8 @@ function armIK(sh, el, target, side) {
   const elbow = _ik.e.copy(u).multiplyScalar(A);
   const f = _ik.f.copy(dir).multiplyScalar(d).sub(elbow).normalize();
   // Basis der Schulter: lokale -y = Oberarm, lokale +z = Richtung, in die der Unterarm abknickt
-  const yAx = u.clone().negate();
-  const zAx = f.clone().addScaledVector(u, -f.dot(u)).normalize();
+  const yAx = _ik.y.copy(u).negate();
+  const zAx = _ik.z.copy(f).addScaledVector(u, -f.dot(u)).normalize();
   const xAx = _ik.x.copy(yAx).cross(zAx).normalize();
   _ik.m.makeBasis(xAx, yAx, zAx);
   sh.quaternion.setFromRotationMatrix(_ik.m);
@@ -354,7 +354,14 @@ function animPlayer(pm, p, dt, t) {
   } else pm.deadT = 0;
 }
 
+// Arme der Zombies (ohne Hilfsobjekte pro Bild)
+function zReach(sh, el, sgn, zr, sway) { sh.rotation.set(-1.25 + sgn * sway, 0, zr); el.rotation.x = -0.3 - Math.abs(sway); }
+function zDangle(m, sh, el, zr, ph, runner, a) { sh.rotation.set(Math.sin(m.phase + ph) * (runner ? 0.9 : 0.3) * Math.max(0.3, a), 0, zr * 1.5); el.rotation.x = runner ? -0.9 : -0.15; }
+
 function animZombie(m, z, dt, t) {
+  // Leiche, die fertig umgefallen ist: Pose bleibt, nichts mehr rechnen
+  if (z.dead && m.settled) return;
+  if (z.dead && z.deadT > 0.8) m.settleNext = true;
   resetLimbs(m);
   const off = m.off;
   // Liegen, Umfallen, Aufstehen, tot
@@ -376,6 +383,7 @@ function animZombie(m, z, dt, t) {
     m.thL.rotation.x = 0.2 * e; m.thR.rotation.x = -0.15 * e; m.knR.rotation.x = 0.5 * e;
     m.head.rotation.y = 0.6 * e * Math.sin(off * 3);
     if (z.state === 'rise') { m.torso.rotation.x = (1 - e) * 0.5; m.shL.rotation.x = m.shR.rotation.x = -1.0 * (1 - e); }
+    if (m.settleNext) { m.settled = true; if (m.mat.emissive.r) m.mat.emissive.setRGB(0, 0, 0); m.root.updateMatrixWorld(true); m.root.traverse(o => { o.matrixAutoUpdate = false; }); }
     return;
   }
   const spd = z.spd, runner = z.type === 'runner', brute = z.type === 'brute';
@@ -390,12 +398,8 @@ function animZombie(m, z, dt, t) {
   m.neck.rotation.x = -m.hunch * 0.6 + Math.sin(m.phase + off) * 0.08;
   // Arme
   const sway = Math.sin(m.phase * 0.5 + off) * 0.12;
-  const reach = j => { j.sh.rotation.set(-1.25 + j.s * sway, 0, j.z); j.el.rotation.x = -0.3 - Math.abs(sway); };
-  const dangle = j => { j.sh.rotation.set(Math.sin(m.phase + j.ph) * (runner ? 0.9 : 0.3) * Math.max(0.3, a), 0, j.z * 1.5); j.el.rotation.x = runner ? -0.9 : -0.15; };
-  const L = { sh: m.shL, el: m.elL, s: 1, z: 0.12, ph: 0 }, Rr = { sh: m.shR, el: m.elR, s: -1, z: -0.12, ph: Math.PI };
-  if (m.armMode === 0) { reach(L); reach(Rr); }
-  else if (m.armMode === 1) { reach(L); dangle(Rr); }
-  else { dangle(L); dangle(Rr); }
+  if (m.armMode === 2) zDangle(m, m.shL, m.elL, 0.12, 0, runner, a); else zReach(m.shL, m.elL, 1, 0.12, sway);
+  if (m.armMode === 0) zReach(m.shR, m.elR, -1, -0.12, sway); else zDangle(m, m.shR, m.elR, -0.12, Math.PI, runner, a);
   if (runner) m.torso.rotation.x = 0.45 + a * 0.15;
   if (brute) { m.torso.rotation.x = 0.22; m.body.position.y *= 1.6; }
   // Angriff: ausholen (atkT > 0) und zuschlagen (atkT < 0)

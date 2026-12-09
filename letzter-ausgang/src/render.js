@@ -526,6 +526,7 @@ function r3BuildLevel(L) {
   for (const l of G.loot) makeLootObj(l);
   // Kamera sofort auf den Spieler
   R3.cam.x = G.p.x; R3.cam.z = G.p.y; R3.cam.lx = 0; R3.cam.lz = 0;
+  r3Precompile();
 }
 
 function makeLootObj(l) {
@@ -558,6 +559,60 @@ function makeLootObj(l) {
   R3.levelGroup.add(o);
   R3.lootObj.set(l.id, o);
   return o;
+}
+
+// Fertig umgefallene Leiche zu einem einzigen Mesh verschmelzen (1 statt 12 Zeichenaufrufe)
+function bakeCorpse(m) {
+  m.root.updateMatrixWorld(true);
+  const parts = [];
+  let n = 0;
+  m.root.traverse(o => { if (o.isMesh && o.material === m.mat && o.geometry.attributes.position) { parts.push(o); n += o.geometry.attributes.position.count; } });
+  const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), colA = new Float32Array(n * 3);
+  const v = new THREE.Vector3(), nm = new THREE.Matrix3();
+  let k = 0;
+  for (const o of parts) {
+    const g = o.geometry, P = g.attributes.position, N = g.attributes.normal, C = g.attributes.color;
+    nm.getNormalMatrix(o.matrixWorld);
+    for (let i = 0; i < P.count; i++, k++) {
+      v.fromBufferAttribute(P, i).applyMatrix4(o.matrixWorld); pos[k * 3] = v.x; pos[k * 3 + 1] = v.y; pos[k * 3 + 2] = v.z;
+      v.fromBufferAttribute(N, i).applyMatrix3(nm).normalize(); nor[k * 3] = v.x; nor[k * 3 + 1] = v.y; nor[k * 3 + 2] = v.z;
+      colA[k * 3] = C.getX(i); colA[k * 3 + 1] = C.getY(i); colA[k * 3 + 2] = C.getZ(i);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+  g.setAttribute('color', new THREE.BufferAttribute(colA, 3));
+  g.computeBoundingSphere();
+  const mesh = new THREE.Mesh(g, HUMAN_MAT);
+  mesh.matrixAutoUpdate = false; mesh.visible = m.root.visible;
+  R3.scene.remove(m.root); if (m.bar) { R3.scene.remove(m.bar); m.bar = null; }
+  disposeHuman(m);
+  m.root = mesh; m.disposable = [g]; m.mat = HUMAN_MAT; m.baked = true;
+  R3.scene.add(mesh);
+}
+function dropZombieModel(id) {
+  const m = R3.zm.get(id);
+  if (!m) return;
+  R3.scene.remove(m.root); if (m.bar) R3.scene.remove(m.bar);
+  disposeHuman(m); R3.zm.delete(id);
+}
+// Alle Shader einmal vorab übersetzen (sonst ruckelt es beim ersten Treffer, Lebensbalken, Blut …)
+function r3Precompile() {
+  const sc = R3.scene, hidden = [];
+  const show = o => { if (o && !o.visible) { hidden.push(o); o.visible = true; } };
+  [R3.laser, R3.laserDot, R3.flashSprite, R3.partIM, R3.decals, FX.flash, FX.casIM, FX.dust].forEach(show);
+  R3.tracers.forEach(tr => show(tr.m));
+  // Beispiel-Zombie mit Lebensbalken
+  const z = makeZombie('walker', G.p.x, G.p.y, 'idle'); z.id = -1;
+  const m = zombieModel(z); sc.add(m.root);
+  const bg = new THREE.Sprite(new THREE.SpriteMaterial({ color: '#111', depthTest: false, transparent: true, opacity: 0.8 })); sc.add(bg);
+  const cnt = [R3.partIM.count, R3.decals.count, FX.casIM.count];
+  R3.partIM.count = R3.decals.count = FX.casIM.count = 1;
+  try { R3.renderer.compile(sc, R3.camera); if (POST.ok) postRender(sc, R3.camera, 0, 0); } catch (e) { }
+  [R3.partIM.count, R3.decals.count, FX.casIM.count] = cnt;
+  sc.remove(m.root); sc.remove(bg); disposeHuman(m); bg.material.dispose();
+  for (const o of hidden) o.visible = false;
 }
 
 /* ---------- Effekte aus Spielereignissen ---------- */
@@ -677,13 +732,26 @@ function r3Frame(dt, mode) {
     if (o.userData.card) { o.userData.card.rotation.y = t * 2; o.userData.stripe.rotation.y = t * 2; o.userData.card.position.y = o.userData.stripe.position.y = 0.5 + Math.sin(t * 3) * 0.08; }
   }
 
-  // Zombies
+  // Zombies: Modelle werden erst gebaut, wenn ein Zombie in die Nähe kommt (höchstens 2 pro Bild),
+  // Leichen sind auf die nächsten 18 begrenzt
+  let built = 0, corpses = 0;
+  R3.corpseT = (R3.corpseT || 0) - dt;
+  if (R3.corpseT <= 0) {
+    R3.corpseT = 1;
+    const dead = G.zs.filter(z => z.dead && R3.zm.has(z.id)).sort((a, b) => Math.hypot(a.x - p.x, a.y - p.y) - Math.hypot(b.x - p.x, b.y - p.y));
+    for (let i = 18; i < dead.length; i++) dropZombieModel(dead[i].id);
+  }
   for (const z of G.zs) {
     let m = R3.zm.get(z.id);
     const d = Math.hypot(z.x - p.x, z.y - p.y);
-    if (!m) { m = zombieModel(z); R3.zm.set(z.id, m); R3.scene.add(m.root); }
+    if (!m) {
+      if (z.dead || d > 26 || built >= 2) continue;
+      m = zombieModel(z); R3.zm.set(z.id, m); R3.scene.add(m.root); built++;
+    }
     const vis = z.dead ? (z.everSeen && d < 22) : (d < NEAR_R || simCanSee(z.x, z.y));
-    m.root.visible = vis;
+    if (m.root.visible !== vis) m.root.visible = vis;
+    if (m.baked) continue;                                   // fertige Leiche: ein einziges Mesh, nichts zu tun
+    if (m.settled) { bakeCorpse(m); continue; }
     if (!vis) { if (m.bar) m.bar.visible = false; continue; }
     m.root.position.set(z.x, 0, z.y);
     m.root.rotation.y = Math.atan2(Math.cos(z.ang), Math.sin(z.ang));

@@ -141,7 +141,7 @@
   <div id="touchHint"><span>◀ links ziehen: laufen</span><span id="hintR">rechts ziehen: zielen · loslassen: Schuss ▶</span></div>
 </div>
 <div id="banner"></div>
-<div id="version">Version 27 · 09.12.2026 10:49</div>
+<div id="version">Version 28 · 09.12.2026 10:53</div>
 
 <div class="overlay" id="menuBox">
   <div class="logo">LETZTER AUSGANG<small>ENTKOMME, SOLANGE DU KANNST</small></div>
@@ -203,7 +203,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
 
 </script>
 <script>
-const GAME_VERSION = 27;
+const GAME_VERSION = 28;
 'use strict';
 /* ===== rng.js ===== */
 /* =========================================================
@@ -1012,6 +1012,7 @@ function computeFlow() {
 }
 function flowAt(x, y) { const L = G.L; return G.flow[Math.floor(y) * L.W + Math.floor(x)]; }
 const DIRS8 = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
+const FLOW_DIR = [0, 0], CHASE_DIR = [0, 0];
 function flowDir(z) {
   const L = G.L, W = L.W, cx = Math.floor(z.x), cy = Math.floor(z.y);
   const here = G.flow[cy * W + cx];
@@ -1026,7 +1027,8 @@ function flowDir(z) {
   }
   if (best === here) return null;
   const tx = cx + bx + 0.5 - z.x, ty = cy + by + 0.5 - z.y, d = Math.hypot(tx, ty) || 1;
-  return [tx / d, ty / d];
+  FLOW_DIR[0] = tx / d; FLOW_DIR[1] = ty / d;          // wiederverwendetes Array (kein Speicher-Müll)
+  return FLOW_DIR;
 }
 
 /* ---------- Sichtkegel ----------
@@ -1391,8 +1393,7 @@ function updateZombies(dt) {
       if (z.atkT > 0) z.atkT = 0;
       // Verfolgung: direkt bei Sichtkontakt, sonst über das Wegfeld
       let dir = null;
-      if (z.sees || (d < 1.5)) dir = [dx / d, dy / d];
-      else dir = flowDir(z) || (z.inView ? [dx / d, dy / d] : null);
+      if (z.sees || (d < 1.5) || (!(dir = flowDir(z)) && z.inView)) { CHASE_DIR[0] = dx / d; CHASE_DIR[1] = dy / d; dir = CHASE_DIR; }
       if (dir) {
         let s = z.def.speed * z.speedMul * lvlMul * (z.stagger > 0 ? 0.25 : 1);
         if (z.type === 'runner' && !z.sees) s *= 0.75;
@@ -2361,6 +2362,7 @@ function r3BuildLevel(L) {
   for (const l of G.loot) makeLootObj(l);
   // Kamera sofort auf den Spieler
   R3.cam.x = G.p.x; R3.cam.z = G.p.y; R3.cam.lx = 0; R3.cam.lz = 0;
+  r3Precompile();
 }
 
 function makeLootObj(l) {
@@ -2393,6 +2395,60 @@ function makeLootObj(l) {
   R3.levelGroup.add(o);
   R3.lootObj.set(l.id, o);
   return o;
+}
+
+// Fertig umgefallene Leiche zu einem einzigen Mesh verschmelzen (1 statt 12 Zeichenaufrufe)
+function bakeCorpse(m) {
+  m.root.updateMatrixWorld(true);
+  const parts = [];
+  let n = 0;
+  m.root.traverse(o => { if (o.isMesh && o.material === m.mat && o.geometry.attributes.position) { parts.push(o); n += o.geometry.attributes.position.count; } });
+  const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), colA = new Float32Array(n * 3);
+  const v = new THREE.Vector3(), nm = new THREE.Matrix3();
+  let k = 0;
+  for (const o of parts) {
+    const g = o.geometry, P = g.attributes.position, N = g.attributes.normal, C = g.attributes.color;
+    nm.getNormalMatrix(o.matrixWorld);
+    for (let i = 0; i < P.count; i++, k++) {
+      v.fromBufferAttribute(P, i).applyMatrix4(o.matrixWorld); pos[k * 3] = v.x; pos[k * 3 + 1] = v.y; pos[k * 3 + 2] = v.z;
+      v.fromBufferAttribute(N, i).applyMatrix3(nm).normalize(); nor[k * 3] = v.x; nor[k * 3 + 1] = v.y; nor[k * 3 + 2] = v.z;
+      colA[k * 3] = C.getX(i); colA[k * 3 + 1] = C.getY(i); colA[k * 3 + 2] = C.getZ(i);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+  g.setAttribute('color', new THREE.BufferAttribute(colA, 3));
+  g.computeBoundingSphere();
+  const mesh = new THREE.Mesh(g, HUMAN_MAT);
+  mesh.matrixAutoUpdate = false; mesh.visible = m.root.visible;
+  R3.scene.remove(m.root); if (m.bar) { R3.scene.remove(m.bar); m.bar = null; }
+  disposeHuman(m);
+  m.root = mesh; m.disposable = [g]; m.mat = HUMAN_MAT; m.baked = true;
+  R3.scene.add(mesh);
+}
+function dropZombieModel(id) {
+  const m = R3.zm.get(id);
+  if (!m) return;
+  R3.scene.remove(m.root); if (m.bar) R3.scene.remove(m.bar);
+  disposeHuman(m); R3.zm.delete(id);
+}
+// Alle Shader einmal vorab übersetzen (sonst ruckelt es beim ersten Treffer, Lebensbalken, Blut …)
+function r3Precompile() {
+  const sc = R3.scene, hidden = [];
+  const show = o => { if (o && !o.visible) { hidden.push(o); o.visible = true; } };
+  [R3.laser, R3.laserDot, R3.flashSprite, R3.partIM, R3.decals, FX.flash, FX.casIM, FX.dust].forEach(show);
+  R3.tracers.forEach(tr => show(tr.m));
+  // Beispiel-Zombie mit Lebensbalken
+  const z = makeZombie('walker', G.p.x, G.p.y, 'idle'); z.id = -1;
+  const m = zombieModel(z); sc.add(m.root);
+  const bg = new THREE.Sprite(new THREE.SpriteMaterial({ color: '#111', depthTest: false, transparent: true, opacity: 0.8 })); sc.add(bg);
+  const cnt = [R3.partIM.count, R3.decals.count, FX.casIM.count];
+  R3.partIM.count = R3.decals.count = FX.casIM.count = 1;
+  try { R3.renderer.compile(sc, R3.camera); if (POST.ok) postRender(sc, R3.camera, 0, 0); } catch (e) { }
+  [R3.partIM.count, R3.decals.count, FX.casIM.count] = cnt;
+  sc.remove(m.root); sc.remove(bg); disposeHuman(m); bg.material.dispose();
+  for (const o of hidden) o.visible = false;
 }
 
 /* ---------- Effekte aus Spielereignissen ---------- */
@@ -2512,13 +2568,26 @@ function r3Frame(dt, mode) {
     if (o.userData.card) { o.userData.card.rotation.y = t * 2; o.userData.stripe.rotation.y = t * 2; o.userData.card.position.y = o.userData.stripe.position.y = 0.5 + Math.sin(t * 3) * 0.08; }
   }
 
-  // Zombies
+  // Zombies: Modelle werden erst gebaut, wenn ein Zombie in die Nähe kommt (höchstens 2 pro Bild),
+  // Leichen sind auf die nächsten 18 begrenzt
+  let built = 0, corpses = 0;
+  R3.corpseT = (R3.corpseT || 0) - dt;
+  if (R3.corpseT <= 0) {
+    R3.corpseT = 1;
+    const dead = G.zs.filter(z => z.dead && R3.zm.has(z.id)).sort((a, b) => Math.hypot(a.x - p.x, a.y - p.y) - Math.hypot(b.x - p.x, b.y - p.y));
+    for (let i = 18; i < dead.length; i++) dropZombieModel(dead[i].id);
+  }
   for (const z of G.zs) {
     let m = R3.zm.get(z.id);
     const d = Math.hypot(z.x - p.x, z.y - p.y);
-    if (!m) { m = zombieModel(z); R3.zm.set(z.id, m); R3.scene.add(m.root); }
+    if (!m) {
+      if (z.dead || d > 26 || built >= 2) continue;
+      m = zombieModel(z); R3.zm.set(z.id, m); R3.scene.add(m.root); built++;
+    }
     const vis = z.dead ? (z.everSeen && d < 22) : (d < NEAR_R || simCanSee(z.x, z.y));
-    m.root.visible = vis;
+    if (m.root.visible !== vis) m.root.visible = vis;
+    if (m.baked) continue;                                   // fertige Leiche: ein einziges Mesh, nichts zu tun
+    if (m.settled) { bakeCorpse(m); continue; }
     if (!vis) { if (m.bar) m.bar.visible = false; continue; }
     m.root.position.set(z.x, 0, z.y);
     m.root.rotation.y = Math.atan2(Math.cos(z.ang), Math.sin(z.ang));
@@ -3262,7 +3331,7 @@ const gunPt = (v, y, z) => v.set(0, z, -y);
 const GRIP = { pistol: [-0.07, -0.3, -0.02], magnum: [-0.07, -0.33, -0.02], smg: [-0.02, -0.52, -0.04], smgsd: [-0.02, -0.52, -0.04],
   shotgun: [-0.02, -0.66, 0.0], double: [-0.02, -0.56, 0.0], rifle: [-0.02, -0.68, 0.0], sniper: [-0.02, -0.72, 0.0] };
 const _ik = { t: new THREE.Vector3(), v: new THREE.Vector3(), u: new THREE.Vector3(), f: new THREE.Vector3(), w: new THREE.Vector3(), x: new THREE.Vector3(),
-  pole: new THREE.Vector3(), m: new THREE.Matrix4(), e: new THREE.Vector3() };
+  pole: new THREE.Vector3(), m: new THREE.Matrix4(), e: new THREE.Vector3(), y: new THREE.Vector3(), z: new THREE.Vector3() };
 // Zwei-Gelenk-IK: Schulter sh + Ellbogen el so drehen, dass die Hand (Unterarm-y -0.25) den Punkt (Torso-Koordinaten) erreicht
 function armIK(sh, el, target, side) {
   const A = 0.29, B = 0.25;
@@ -3279,8 +3348,8 @@ function armIK(sh, el, target, side) {
   const elbow = _ik.e.copy(u).multiplyScalar(A);
   const f = _ik.f.copy(dir).multiplyScalar(d).sub(elbow).normalize();
   // Basis der Schulter: lokale -y = Oberarm, lokale +z = Richtung, in die der Unterarm abknickt
-  const yAx = u.clone().negate();
-  const zAx = f.clone().addScaledVector(u, -f.dot(u)).normalize();
+  const yAx = _ik.y.copy(u).negate();
+  const zAx = _ik.z.copy(f).addScaledVector(u, -f.dot(u)).normalize();
   const xAx = _ik.x.copy(yAx).cross(zAx).normalize();
   _ik.m.makeBasis(xAx, yAx, zAx);
   sh.quaternion.setFromRotationMatrix(_ik.m);
@@ -3380,7 +3449,14 @@ function animPlayer(pm, p, dt, t) {
   } else pm.deadT = 0;
 }
 
+// Arme der Zombies (ohne Hilfsobjekte pro Bild)
+function zReach(sh, el, sgn, zr, sway) { sh.rotation.set(-1.25 + sgn * sway, 0, zr); el.rotation.x = -0.3 - Math.abs(sway); }
+function zDangle(m, sh, el, zr, ph, runner, a) { sh.rotation.set(Math.sin(m.phase + ph) * (runner ? 0.9 : 0.3) * Math.max(0.3, a), 0, zr * 1.5); el.rotation.x = runner ? -0.9 : -0.15; }
+
 function animZombie(m, z, dt, t) {
+  // Leiche, die fertig umgefallen ist: Pose bleibt, nichts mehr rechnen
+  if (z.dead && m.settled) return;
+  if (z.dead && z.deadT > 0.8) m.settleNext = true;
   resetLimbs(m);
   const off = m.off;
   // Liegen, Umfallen, Aufstehen, tot
@@ -3402,6 +3478,7 @@ function animZombie(m, z, dt, t) {
     m.thL.rotation.x = 0.2 * e; m.thR.rotation.x = -0.15 * e; m.knR.rotation.x = 0.5 * e;
     m.head.rotation.y = 0.6 * e * Math.sin(off * 3);
     if (z.state === 'rise') { m.torso.rotation.x = (1 - e) * 0.5; m.shL.rotation.x = m.shR.rotation.x = -1.0 * (1 - e); }
+    if (m.settleNext) { m.settled = true; if (m.mat.emissive.r) m.mat.emissive.setRGB(0, 0, 0); m.root.updateMatrixWorld(true); m.root.traverse(o => { o.matrixAutoUpdate = false; }); }
     return;
   }
   const spd = z.spd, runner = z.type === 'runner', brute = z.type === 'brute';
@@ -3416,12 +3493,8 @@ function animZombie(m, z, dt, t) {
   m.neck.rotation.x = -m.hunch * 0.6 + Math.sin(m.phase + off) * 0.08;
   // Arme
   const sway = Math.sin(m.phase * 0.5 + off) * 0.12;
-  const reach = j => { j.sh.rotation.set(-1.25 + j.s * sway, 0, j.z); j.el.rotation.x = -0.3 - Math.abs(sway); };
-  const dangle = j => { j.sh.rotation.set(Math.sin(m.phase + j.ph) * (runner ? 0.9 : 0.3) * Math.max(0.3, a), 0, j.z * 1.5); j.el.rotation.x = runner ? -0.9 : -0.15; };
-  const L = { sh: m.shL, el: m.elL, s: 1, z: 0.12, ph: 0 }, Rr = { sh: m.shR, el: m.elR, s: -1, z: -0.12, ph: Math.PI };
-  if (m.armMode === 0) { reach(L); reach(Rr); }
-  else if (m.armMode === 1) { reach(L); dangle(Rr); }
-  else { dangle(L); dangle(Rr); }
+  if (m.armMode === 2) zDangle(m, m.shL, m.elL, 0.12, 0, runner, a); else zReach(m.shL, m.elL, 1, 0.12, sway);
+  if (m.armMode === 0) zReach(m.shR, m.elR, -1, -0.12, sway); else zDangle(m, m.shR, m.elR, -0.12, Math.PI, runner, a);
   if (runner) m.torso.rotation.x = 0.45 + a * 0.15;
   if (brute) { m.torso.rotation.x = 0.22; m.body.position.y *= 1.6; }
   // Angriff: ausholen (atkT > 0) und zuschlagen (atkT < 0)
