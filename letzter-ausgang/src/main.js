@@ -102,8 +102,8 @@ function handleEvent(e) {
     case 'hit': sfx(e.head ? 'head' : 'hit', 0.9); if (e.head) uiFloat(e.x, e.y, 2.1, 'Kopfschuss!', '#ffd24a'); break;
     case 'kill': sfx('kill', 0.8); break;
     case 'hurt': sfx('hurt'); UI.hurt = 0.7; if (navigator.vibrate) navigator.vibrate(40); break;
-    case 'alert': sfx(e.z.type === 'brute' ? 'brute' : 'alert', near(e.z.x, e.z.y)); break;
-    case 'groan': sfx(e.z.type === 'brute' ? 'brute' : 'groan', near(e.z.x, e.z.y, 14) * 0.8); break;
+    case 'alert': sfx(e.z.def.heavy ? 'brute' : 'alert', near(e.z.x, e.z.y)); break;
+    case 'groan': sfx(e.z.def.heavy ? 'brute' : 'groan', near(e.z.x, e.z.y, 14) * 0.8); break;
     case 'rise': sfx('rise', near(e.z.x, e.z.y)); break;
     case 'pickup':
       if (e.kind === 'ammo') { sfx('ammo'); uiFloat(e.x, e.y, 0.8, `+${e.n} ${AMMO[e.ammo].short}`, '#ffc060'); }
@@ -121,6 +121,13 @@ function handleEvent(e) {
     case 'fullHp': uiBanner('Du bist nicht verletzt', '', 1.2); break;
     case 'noBandage': uiBanner('Kein Verband', '', 1.2); break;
     case 'locked': sfx('locked'); uiBanner('🔒 Verschlossen – finde zuerst die Schlüsselkarte', '', 2.4); break;
+    case 'horde': sfx('alarm'); sfx('brute'); uiBanner(`<b>🧟 Eine Horde!</b><br><span>${e.n} Zombies – einer von ihnen trägt die Schlüsselkarte</span>`, 'alarm', 3.2); break;
+    case 'boss': sfx('brute'); uiBanner('<b>☠ Der Wachmann</b><br><span>Er trägt die Schlüsselkarte am Gürtel. Schalte ihn aus.</span>', 'alarm', 3.2); break;
+    case 'keyDrop':
+      sfx('dkey');
+      if (e.kind === 'key') uiBanner('<b>🔑 Die Schlüsselkarte ist gefallen!</b><br><span>Heb sie auf</span>', 'info', 2.4);
+      else uiFloat(e.x, e.y, 1.6, `${KEY_NAMES[e.color]} Schlüssel!`, KEY_COL[e.color]);
+      break;
     case 'doorOpen': sfx('doorOpen'); break;
     case 'doorClose': sfx('doorClose'); break;
     case 'kick': sfx('kick'); break;

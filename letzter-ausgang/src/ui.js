@@ -14,7 +14,7 @@ function uiHud(dt) {
   const p = G.p, L = G.L;
   if (!p) return;
   uiSet('lvl', 'lvl', `Level ${G.levelNo} · ${L.theme.name}`, (e, v) => e.textContent = v);
-  uiSet('obj', 'obj', p.hasKey ? '🚪 Lauf zum Ausgang!' : '🔑 Finde die Schlüsselkarte', (e, v) => { e.textContent = v; e.classList.toggle('urgent', p.hasKey); });
+  uiSet('obj', 'obj', uiObjective(), (e, v) => { e.textContent = v; e.classList.toggle('urgent', p.hasKey); });
   const hp = Math.max(0, Math.round(p.hp));
   uiSet('hpfill', 'hp', hp, (e, v) => { e.style.width = v + '%'; e.style.background = v > 50 ? '#4fc65a' : v > 25 ? '#e0a030' : '#e04040'; });
   uiSet('hptxt', 'hpt', hp, (e, v) => e.textContent = v);
@@ -72,6 +72,14 @@ function uiHud(dt) {
   if (UI.bannerT > 0) { UI.bannerT -= dt; if (UI.bannerT <= 0) $('banner').classList.remove('on'); }
 }
 
+function uiObjective() {
+  const p = G.p, k = G.loot[0], h = G.horde;
+  if (p.hasKey) return '🚪 Lauf zum Ausgang!';
+  if (k && !k.hidden) return k.holder ? '🔑 Heb die Schlüsselkarte auf!' : '🔑 Finde die Schlüsselkarte';
+  if (h && h.state === 'on') return `🧟 Horde: ${h.left} übrig – einer trägt die Karte`;
+  if (G.bossSeen) return '☠ Der Wachmann trägt die Karte';
+  return '🔑 Finde die Schlüsselkarte';
+}
 function uiBanner(text, kind = '', dur = 2.6) {
   const b = $('banner');
   b.innerHTML = text; b.className = 'on ' + kind; UI.bannerT = dur;
@@ -205,7 +213,7 @@ function uiMapMarks(x, range, big = false) {
   }
   // Fundstücke
   for (const l of G.loot) {
-    if (l.taken || !l.seen || !near(l.x, l.y)) continue;
+    if (l.taken || l.hidden || !l.seen || !near(l.x, l.y)) continue;
     x.fillStyle = l.type === 'dkey' ? KEY_COL[l.color] : { key: '#ffd21a', weapon: '#8fd0ff', knife: '#cfe8ff', ammo: '#e0a040', bandage: '#ff6a6a' }[l.type];
     const r = (l.type === 'key' || l.type === 'dkey' ? 0.75 : 0.35) * (big ? 1.25 : 1);
     x.beginPath(); x.arc(l.x, l.y, r, 0, TAU); x.fill();
@@ -256,7 +264,7 @@ function uiBigMapDraw() {
     ['#9fb0c4', 'Tür'], ['#c98a45', 'klemmt (eintreten)'], [KEY_COL.rot, 'rote Tür / Schlüssel'], [KEY_COL.blau, 'blaue Tür / Schlüssel'], [KEY_COL.gelb, 'gelbe Tür / Schlüssel'],
     ['#8fd0ff', 'Waffe'], ['#e0a040', 'Munition'], ['#ff6a6a', 'Verband']];
   const keys = Object.keys(G.keys);
-  $('bigMapInfo').innerHTML = `<b>Level ${G.levelNo} · ${L.theme.name}</b><span>${p.hasKey ? '🚪 Lauf zum Ausgang!' : '🔑 Finde die Schlüsselkarte'}</span>` +
+  $('bigMapInfo').innerHTML = `<b>Level ${G.levelNo} · ${L.theme.name}</b><span>${uiObjective()}</span>` +
     (keys.length ? `<span>Schlüssel: ${keys.map(k => `<i style="background:${KEY_COL[k]}"></i>`).join('')}</span>` : '') +
     `<div class="leg">${items.map(([c, t]) => `<span><i style="background:${c}"></i>${t}</span>`).join('')}</div><small>Antippen zum Schließen</small>`;
 }

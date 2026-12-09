@@ -808,7 +808,8 @@ function r3Frame(dt, mode) {
     let o = R3.lootObj.get(l.id);
     if (!o) { if (l.taken) continue; o = makeLootObj(l); }
     // weich ein- und ausblenden statt hartem Aufploppen: Leuchten blendet, Gegenstand erscheint bei halber Sicht
-    const want = !l.taken && simCanSee(l.x, l.y) ? 1 : 0;
+    const want = !l.taken && !l.hidden && simCanSee(l.x, l.y) ? 1 : 0;
+    if (want && !o.userData.placed) { o.position.x = l.x; o.position.z = l.y; }
     const ud = o.userData;
     ud.fade = (ud.fade || 0) + (want - (ud.fade || 0)) * Math.min(1, dt * (want ? 4 : 6));
     if (l.taken) ud.fade = 0;
@@ -848,6 +849,11 @@ function r3Frame(dt, mode) {
     m.root.position.set(z.x, 0, z.y);
     m.root.rotation.y = Math.atan2(Math.cos(z.ang), Math.sin(z.ang));
     animZombie(m, z, dt, t);
+    if (z.carry && !z.carry.taken) {                         // trägt einen Schlüssel: Glitzern am Gürtel
+      if (!m.glint) { m.glint = glowSprite(z.carry.type === 'key' ? '#ffd21a' : KEY_COL[z.carry.color], 0.7, 0.95); m.glint.position.set(0.22, 1.0, 0.12); m.root.add(m.glint); }
+      m.glint.visible = !z.dead;
+      if (!z.dead) m.glint.material.opacity = 0.55 + 0.4 * Math.sin(t * 6 + z.id);
+    }
     // Lebensbalken
     if (!z.dead && z.hp < z.maxHp) {
       if (!m.bar) {
@@ -858,7 +864,7 @@ function r3Frame(dt, mode) {
         m.bar.renderOrder = 10; bg.renderOrder = 10; fgS.renderOrder = 11;
         R3.scene.add(m.bar);
       }
-      const w = 0.7 * (z.type === 'brute' ? 1.4 : 1);
+      const w = 0.7 * (z.type === 'boss' ? 2.2 : z.type === 'brute' ? 1.4 : 1);
       m.bar.visible = true;
       m.bar.position.set(z.x, 2.15 * z.def.scale + 0.15, z.y);
       m.bar.userData.bg.scale.set(w, 0.09, 1); m.bar.userData.bg.position.x = -w / 2;

@@ -61,6 +61,16 @@ for (let levelNo = 1; levelNo <= 12; levelNo++) {
       const kc = L.loot.find(l => l.type === 'key');
       if (!got[Math.floor(kc.y) * W + Math.floor(kc.x)]) problems.push('Schlüsselkarte hinter verschlossener Tür ohne erreichbaren Schlüssel');
       const ex = L.exit; if (!got[ex.iy * W + ex.ix]) problems.push('Ausgang nicht erreichbar (Schlüssel)');
+      for (const l of L.loot) if (!got[Math.floor(l.y) * W + Math.floor(l.x)]) problems.push('Beute nur hinter Schloss ohne Schlüssel: ' + l.type + (l.color || ''));
+      for (const z of L.zombies) if (z.carry != null && !got[Math.floor(z.y) * W + Math.floor(z.x)]) problems.push('Schlüsselträger unerreichbar');
+      for (const id of L.treasure) {
+        const td = L.doors.filter(d => d.a === id || d.b === id);
+        if (td.length !== 1 || (td[0].kind !== 'jammed' && td[0].kind !== 'locked')) problems.push('Schatzraum-Tür falsch');
+        if (!L.loot.some(l => l.treasure && L.room[Math.floor(l.y) * W + Math.floor(l.x)] === id)) stats.emptyT = (stats.emptyT || 0) + 1;
+      }
+      stats.modes = stats.modes || {}; stats.modes[L.keyMode] = (stats.modes[L.keyMode] || 0) + 1;
+      stats.treasure = (stats.treasure || 0) + L.treasure.length;
+      stats.carriers = (stats.carriers || 0) + L.zombies.filter(z => z.carry != null && z.type !== 'boss').length;
       for (const d of L.doors) if (d.kind === 'locked' && !L.loot.some(l => l.type === 'dkey' && l.color === d.color)) problems.push('Schloss ohne Schlüssel');
       stats.locks = (stats.locks || 0) + new Set(L.doors.filter(d => d.kind === 'locked').map(d => d.color)).size;
       stats.doorsN = (stats.doorsN || 0) + L.doors.filter(d => d.kind === 'normal').length;
@@ -73,4 +83,5 @@ for (let levelNo = 1; levelNo <= 12; levelNo++) {
   }
 }
 console.log(`${total - fails}/${total} Level ok · Ø ${(stats.rooms / total).toFixed(1)} Räume, ${(stats.props / total).toFixed(1)} Möbel, ${(stats.zombies / total).toFixed(1)} Zombies, ${(stats.ammo / total).toFixed(0)} Schuss, ${(stats.weapons / total).toFixed(1)} Waffen, Türen ${(stats.doorsN / total).toFixed(1)} normal / ${(stats.doorsJ / total).toFixed(1)} klemmend / ${(stats.locks / total).toFixed(1)} Schlösser · Ø ${(stats.ms / total).toFixed(1)} ms`);
+console.log(`Kartenmodus ${JSON.stringify(stats.modes)} · Schatzräume Ø ${(stats.treasure / total).toFixed(2)} (leer ${stats.emptyT || 0}) · Schlüsselträger ${stats.carriers}`);
 process.exit(fails ? 1 : 0);

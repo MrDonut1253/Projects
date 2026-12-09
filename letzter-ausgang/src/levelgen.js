@@ -380,7 +380,7 @@ function generateLevel(seed, levelNo) {
   /* ---------- 6b. Verschlossene Türen (Schlüssel) – Feld für Feld geprüft ----------
      Der Schlüssel liegt immer in einem Bereich, der ohne diese Tür erreichbar ist. Andere
      verschlossene Türen gelten nur als passierbar, wenn ihr Schlüssel selbst erreichbar ist. */
-  const lockKeys = [];
+  const lockKeys = [], treasure = [];
   {
     const doorCell = new Map(doors.map(d => [idx(d.x, d.y), d]));
     const reach = new Uint8Array(N), q = new Int32Array(N);
@@ -426,14 +426,69 @@ function generateLevel(seed, levelNo) {
         break;
       }
     }
+
+    /* ---------- 6c. Optionale Schatzräume ----------
+       Sackgassen-Räume mit genau einer Tür: verbarrikadiert (eintreten) oder mit gelbem Schlüssel
+       verschlossen. Drinnen gute Waffe und Vorräte – Erkunden lohnt sich, nötig ist es nie. */
+    const doorsOf = id => doors.filter(d => d.a === id || d.b === id);
+    const keyCellRoom = new Set(lockKeys.map(k => room[k.cell]));
+    const tCands = R.shuffle(rooms.filter(r => r !== startRoom && r !== exitRoom && r !== keyRoom && r.kind !== 'flur' &&
+      r.area >= 10 && !keyCellRoom.has(r.id) && doorsOf(r.id).length === 1 && doorsOf(r.id)[0].single && doorsOf(r.id)[0].kind !== 'locked'));
+    const nTreasure = Math.min(tCands.length, levelNo === 1 ? (R.chance(0.5) ? 1 : 0) : levelNo < 5 ? 1 : R.int(1, 2));
+    let yellowUsed = false;
+    for (const rm of tCands.slice(0, nTreasure)) {
+      const d = doorsOf(rm.id)[0];
+      let lockIt = levelNo >= 3 && !yellowUsed && R.chance(0.55);
+      if (lockIt) {
+        const r = reachWith(d);
+        let best = -1, bv = -1;
+        for (let i = 0; i < N; i++) {
+          if (!r[i] || room[i] < 0 || room[i] === startRoom.id || room[i] === rm.id || reserved[i] || doorCell.has(i)) continue;
+          const v = distS[i] * 0.6 + R.next() * 10;
+          if (v > bv) { bv = v; best = i; }
+        }
+        if (best < 0) lockIt = false;
+        else { d.kind = 'locked'; d.color = 'gelb'; lockKeys.push({ color: 'gelb', cell: best }); yellowUsed = true; }
+      }
+      if (!lockIt) d.kind = 'jammed';
+      treasure.push(rm);
+    }
   }
 
   /* ---------- 7. Beute ---------- */
   const zCount = levelZombieCount(levelNo);
   const loot = [];
-  loot.push({ type: 'key', x: key.x + 0.5, y: key.y + 0.5, n: 1 });
+  // Wer hat die Schlüsselkarte? liegt herum · trägt ein Boss · fällt aus einer Horde (vorletzter Zombie)
+  const keyFar = Math.hypot(key.x - start.x, key.y - start.y) >= 10;
+  const keyMode = levelNo === 1 || !keyFar ? 'item' : R.weighted(levelNo === 2 ? [['item', 45], ['horde', 55]] : [['item', 34], ['horde', 33], ['boss', 33]])[0];
+  loot.push({ type: 'key', x: key.x + 0.5, y: key.y + 0.5, n: 1, holder: keyMode === 'item' ? null : keyMode });
   used[idx(key.x, key.y)] = 1;
-  for (const lk of lockKeys) { loot.push({ type: 'dkey', color: lk.color, x: lk.cell % W + 0.5, y: Math.floor(lk.cell / W) + 0.5, n: 1 }); used[lk.cell] = 1; }
+  const horde = keyMode === 'horde' ? { room: keyRoom.id, n: Math.min(4 + levelNo, 12), x: key.x + 0.5, y: key.y + 0.5 } : null;
+  // Türschlüssel: liegen herum oder ein Zombie trägt sie (fällt beim Tod)
+  for (const lk of lockKeys) {
+    const carried = levelNo >= 2 && R.chance(0.35) && Math.hypot(lk.cell % W - start.x, Math.floor(lk.cell / W) - start.y) >= 8;
+    loot.push({ type: 'dkey', color: lk.color, x: lk.cell % W + 0.5, y: Math.floor(lk.cell / W) + 0.5, n: 1, holder: carried ? 'carrier' : null });
+    used[lk.cell] = 1;
+  }
+  // Schatzräume füllen: bessere Waffe, ihre Munition, Verband, etwas Extra
+  for (const rm of treasure) {
+    const c = randomCellIn(rm, 60);
+    if (c) {
+      const id = pickWeaponDrop(R, levelNo + 2, null), w = WEAPONS[id];
+      loot.push({ type: 'weapon', weapon: id, x: c.x + 0.5, y: c.y + 0.5, n: w.mag, treasure: true }); used[c.i] = 1;
+      for (let k = 0; k < 2; k++) {
+        const c2 = randomCellIn(rm, 40);
+        if (c2) { const pk = AMMO[w.ammo].pick; loot.push({ type: 'ammo', ammo: w.ammo, x: c2.x + 0.5, y: c2.y + 0.5, n: pk[1] }); used[c2.i] = 1; }
+      }
+    }
+    for (const type of ['bandage', R.chance(0.5) ? 'bandage' : 'ammo']) {
+      const c3 = randomCellIn(rm, 40);
+      if (!c3) continue;
+      if (type === 'ammo') { const k = R.pick(['p', 's', 'r']); loot.push({ type: 'ammo', ammo: k, x: c3.x + 0.5, y: c3.y + 0.5, n: AMMO[k].pick[1] }); }
+      else loot.push({ type: 'bandage', x: c3.x + 0.5, y: c3.y + 0.5, n: 1 });
+      used[c3.i] = 1;
+    }
+  }
   const lootRooms = rooms.filter(r => r !== startRoom).map(r => [r, r.area * ROOM_KINDS[r.kind].loot]);
   // Munition: Menge in "Pistolenschuss-Äquivalenten", verteilt auf die drei Sorten
   const ammoTotal = Math.round(zCount * 2.7 + 14);
@@ -496,7 +551,11 @@ function generateLevel(seed, levelNo) {
     }
   }
   // zwei Wächter bei der Schlüsselkarte
-  spawnAround(idx(key.x, key.y), Math.min(2, Math.floor(levelNo / 2) + 1));
+  if (keyMode === 'item') spawnAround(idx(key.x, key.y), Math.min(2, Math.floor(levelNo / 2) + 1));
+  else if (keyMode === 'boss') zombies.push({ type: 'boss', x: key.x + 0.5, y: key.y + 0.5, lying: false, carry: 0 });
+  loot.forEach((l, li) => { if (l.holder === 'carrier') zombies.push({ type: levelNo >= 4 && R.chance(0.4) ? 'brute' : 'walker', x: l.x, y: l.y, lying: false, carry: li }); });
+  // in Schatzräumen lauert meist jemand
+  for (const rm of treasure) { const c = randomCellIn(rm, 40); if (c && R.chance(0.7) && Math.hypot(c.x - start.x, c.y - start.y) >= 8) zombies.push({ type: zType(), x: c.x + 0.5, y: c.y + 0.5, lying: R.chance(0.3) }); }
   let guard = 0;
   while (zombies.length < zCount && spawnCells.length && guard++ < 400) {
     const i = R.pick(spawnCells);
@@ -536,7 +595,8 @@ function generateLevel(seed, levelNo) {
   return {
     rects, cellRects,
     seed, levelNo, themeId, theme: th, W, H, grid, block, room, rooms, doors, props, lamps, loot, zombies, decor,
-    start, exit, key, startRoom: startRoom.id, exitRoom: exitRoom.id, keyRoom: keyRoom.id, zCount
+    start, exit, key, startRoom: startRoom.id, exitRoom: exitRoom.id, keyRoom: keyRoom.id, zCount,
+    keyMode, horde, treasure: treasure.map(r => r.id)
   };
 }
 

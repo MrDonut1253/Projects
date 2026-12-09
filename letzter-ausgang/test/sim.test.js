@@ -47,11 +47,13 @@ for (let run = 0; run < 40; run++) {
       const v = distTo[(cy + dy) * W + cx + dx];
       if (v >= 0 && v < best) { best = v; mx = cx + dx + 0.5 - p.x; my = cy + dy + 0.5 - p.y; }
     }
-    const m = Math.hypot(mx, my) || 1;
     let aim = null, fire = false;
     let near = null, nd = 9;
     for (const z of G.zs) { if (z.dead || !z.inView) continue; const d = Math.hypot(z.x - p.x, z.y - p.y); if (d < nd) { nd = d; near = z; } }
     if (near) { const dx = near.x - p.x, dy = near.y - p.y, d = Math.hypot(dx, dy); aim = [dx / d, dy / d]; fire = true; }
+    // wie ein Mensch: vor schweren Gegnern zurückweichen statt hineinzulaufen
+    if (near && near.def.heavy && nd < 3.2) { mx = -aim[0] + (mx / (Math.hypot(mx, my) || 1)) * 0.3; my = -aim[1] + (my / (Math.hypot(mx, my) || 1)) * 0.3; }
+    const m = Math.hypot(mx, my) || 1;
     ctx.simUpdate(1 / 60, { mx: mx / m, my: my / m, aim, fire, reload: false, heal: p.hp < 50, pickup: !!p.nearWeapon || (!!p.nearDoor && !p.nearDoor.open && frames % 20 === 0), swap: frames % 420 === 0, shove: nd < 1.0, knife: nd < 1.3 });
     // Ereignisse prüfen
     for (const e of G.ev) { if (Number.isNaN(e.x)) throw new Error('NaN in Ereignis ' + e.t); }
@@ -66,6 +68,6 @@ for (let run = 0; run < 40; run++) {
   }
   totalFrames += frames;
   if (G.state === 'won') wins++; else if (G.state === 'dead') deaths++; else timeouts++;
-  console.log(`Level ${lvl}: ${G.state.padEnd(5)} nach ${(frames / 60).toFixed(0)} s · Kills ${G.stats.kills} · Schüsse ${G.stats.shots} · Leben ${Math.round(G.p.hp)} · Zombies ${G.zs.length} · ${G.p.slots.filter(Boolean).map(w => w.id).join('+')} · Türen ${G.doors.filter(d => d.open).length}/${G.doors.length} offen · Schlüssel ${Object.keys(G.keys).join(',') || '-'}`);
+  console.log(`Level ${lvl} [${L.keyMode}${L.treasure.length ? ' +Schatz' : ''}]: ${G.state.padEnd(5)} nach ${(frames / 60).toFixed(0)} s · Kills ${G.stats.kills} · Schüsse ${G.stats.shots} · Leben ${Math.round(G.p.hp)} · Zombies ${G.zs.length} · ${G.p.slots.filter(Boolean).map(w => w.id).join('+')} · Türen ${G.doors.filter(d => d.open).length}/${G.doors.length} offen · Schlüssel ${Object.keys(G.keys).join(',') || '-'}`);
 }
 console.log(`\nBot: ${wins} entkommen, ${deaths} gestorben, ${timeouts} Zeitlimit · ${(totalFrames / ((Date.now() - t0) / 1000)).toFixed(0)} Sim-Schritte/s`);

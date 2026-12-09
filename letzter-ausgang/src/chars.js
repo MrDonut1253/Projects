@@ -77,6 +77,11 @@ function buildHead(o) {
     if (st === 'short') { g.box(0, 0.345, -0.005, 0.27, 0.06, 0.28, h); g.box(0, 0.25, -0.12, 0.27, 0.2, 0.05, h); for (const sx of [-1, 1]) g.box(sx * 0.13, 0.28, -0.02, 0.025, 0.1, 0.2, h); }
     else if (st === 'long') { g.box(0, 0.345, -0.005, 0.27, 0.06, 0.28, h); g.box(0, 0.2, -0.12, 0.28, 0.34, 0.06, h); for (const sx of [-1, 1]) g.box(sx * 0.135, 0.22, -0.02, 0.03, 0.26, 0.22, h); }
     else if (st === 'bald') { for (const sx of [-1, 1]) g.box(sx * 0.128, 0.25, -0.04, 0.02, 0.1, 0.18, h); g.box(0, 0.24, -0.128, 0.24, 0.1, 0.02, h); }
+    else if (st === 'helmet') {                                     // Einsatzhelm mit Visier
+      g.box(0, 0.35, -0.01, 0.3, 0.1, 0.31, h).box(0, 0.27, -0.13, 0.3, 0.16, 0.06, h);
+      for (const sx of [-1, 1]) g.box(sx * 0.148, 0.27, -0.01, 0.03, 0.16, 0.28, h);
+      g.box(0, 0.285, 0.15, 0.27, 0.07, 0.02, '#1a2a33');
+    }
     else if (st === 'cap') { g.box(0, 0.35, -0.01, 0.28, 0.07, 0.29, h); g.box(0, 0.33, 0.17, 0.24, 0.02, 0.1, h); }
   }
   return g.build();
@@ -174,7 +179,9 @@ const Z_HAIR = ['#2a221c', '#4a3a2a', '#777068', '#1a1a1a', '#6a4a2a', '#9a9a90'
 function zombieModel(z) {
   const R = makeRng(z.id * 2654435761 + 17), pk = a => R.pick(a), th = G.L.themeId;
   let o;
-  if (z.type === 'brute') o = { skin: '#8a7f8f', shirt: '#4a3a3a', sleeve: '#8a7f8f', pants: '#2a2a2e', boots: '#1a1a1a', scale: 1.28, w: 1.35, eyes: '#ff6a2a', hair: null, belt: '#3a2a1a' };
+  if (z.type === 'boss') o = { skin: '#7f8a78', shirt: '#46546a', sleeve: '#46546a', pants: '#2a323e', boots: '#111', scale: 1.42, w: 1.45, eyes: '#ff3a1a', hair: '#3a4048', hairStyle: 'helmet',
+    vest: '#c8b43a', pouch: '#3a3a30', belt: '#151515', collar: '#c8c2a0' };
+  else if (z.type === 'brute') o = { skin: '#8a7f8f', shirt: '#4a3a3a', sleeve: '#8a7f8f', pants: '#2a2a2e', boots: '#1a1a1a', scale: 1.28, w: 1.35, eyes: '#ff6a2a', hair: null, belt: '#3a2a1a' };
   else if (z.type === 'runner') o = { skin: '#b0a58f', shirt: '#7a2a2a', sleeve: '#b0a58f', pants: pk(Z_PANTS), boots: '#2a2622', scale: 0.95, w: 0.85, eyes: '#ffdd44', hair: pk(Z_HAIR), hairStyle: pk(['short', 'long', 'bald']) };
   else {
     const gown = th === 'klinik' && R.chance(0.5), shirt = gown ? '#9fb3bf' : pk(Z_SHIRT), skin = pk(Z_SKIN);
@@ -185,7 +192,7 @@ function zombieModel(z) {
   const m = makeHuman(o);
   // Eigenheiten: Humpeln, Haltung, Kopfneigung, hängende Arme
   m.limp = R.chance(0.5) ? R.pick([-1, 1]) : 0;
-  m.hunch = z.type === 'runner' ? 0.42 : z.type === 'brute' ? 0.22 : R.float(0.18, 0.45);
+  m.hunch = z.type === 'runner' ? 0.42 : z.type === 'boss' ? 0.12 : z.type === 'brute' ? 0.22 : R.float(0.18, 0.45);
   m.headTilt = R.float(-0.45, 0.45);
   m.armMode = z.type === 'runner' ? 2 : R.weighted([[0, 5], [1, 3], [2, 1]])[0];   // 0 greift, 1 ein Arm hängt, 2 beide hängen
   m.off = R.float(0, 10);
@@ -388,7 +395,7 @@ function animZombie(m, z, dt, t) {
     if (m.settleNext) { m.settled = true; if (m.mat.emissive.r) m.mat.emissive.setRGB(0, 0, 0); m.root.updateMatrixWorld(true); m.root.traverse(o => { o.matrixAutoUpdate = false; }); }
     return;
   }
-  const spd = z.spd, runner = z.type === 'runner', brute = z.type === 'brute';
+  const spd = z.spd, runner = z.type === 'runner', brute = !!z.def.heavy;
   const a = Math.min(1, spd / (runner ? 2.4 : 1.2));
   const za = a * (runner ? 1 : 0.75);
   if (runner) {

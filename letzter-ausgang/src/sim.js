@@ -7,8 +7,10 @@
    ========================================================= */
 const ZT = {
   walker: { hp: 100, speed: 1.3, wander: 0.45, dmg: 12, r: 0.3, sight: 7.5, scale: 1 },
+  // Boss: Wachmann mit Helm, trägt die Schlüsselkarte (hp wächst mit dem Level, siehe makeZombie)
+  boss: { hp: 700, speed: 1.0, wander: 0.2, dmg: 24, r: 0.46, sight: 9, scale: 1.42, heavy: true },
   runner: { hp: 65, speed: 2.65, wander: 0.6, dmg: 8, r: 0.28, sight: 9, scale: 0.95 },
-  brute: { hp: 340, speed: 1.05, wander: 0.35, dmg: 26, r: 0.42, sight: 6.5, scale: 1.3 }
+  brute: { hp: 340, speed: 1.05, wander: 0.35, dmg: 26, r: 0.42, sight: 6.5, scale: 1.3, heavy: true }
 };
 const P_SPEED = 2.7, P_R = 0.28, MAX_BANDAGES = 5, BANDAGE_HEAL = 35, SWAP_TIME = 0.45;
 // Schubsen (immer verfügbar): wirft alle Zombies im Umkreis weg – auch hinter einem. Kaum Schaden, sie fallen hin.
@@ -35,8 +37,15 @@ function simStartLevel(levelNo, seed, carry) {
     hurtT: 0, shotT: 9, aiming: false, dead: false
   };
   G.zid = 1;
-  G.zs = L.zombies.map(s => makeZombie(s.type, s.x, s.y, s.lying ? 'lying' : 'idle'));
-  G.loot = L.loot.map((l, i) => ({ ...l, id: i, taken: false, seen: false }));
+  G.loot = L.loot.map((l, i) => ({ ...l, id: i, taken: false, seen: false, hidden: !!l.holder }));
+  G.zs = L.zombies.map(s => {
+    const z = makeZombie(s.type, s.x, s.y, s.lying ? 'lying' : 'idle');
+    if (s.carry != null) z.carry = G.loot[s.carry];
+    if (s.type === 'boss') { z.hp = z.maxHp = 480 + 55 * levelNo; }
+    return z;
+  });
+  G.horde = L.horde ? { ...L.horde, state: 'wait', left: L.horde.n, loot: G.loot[0] } : null;
+  G.bossSeen = false;
   // Türen: normal (öffnen/schließen), klemmend (eintreten), verschlossen (Schlüssel)
   L.doorIdx = new Int16Array(L.W * L.H).fill(-1);
   G.doors = L.doors.filter(d => d.kind !== 'none').map((d, i) => {
@@ -316,7 +325,7 @@ function computeView() {
 }
 function updateSeen() {
   const p = G.p;
-  for (const l of G.loot) if (!l.seen && simCanSee(l.x, l.y)) l.seen = true;
+  for (const l of G.loot) if (!l.seen && !l.hidden && simCanSee(l.x, l.y)) l.seen = true;
 }
 
 /* ---------- Geräusche ---------- */
@@ -411,8 +420,8 @@ function shoot() {
 }
 function damageZombie(z, dmg, dx, dy, head, knock = 0.12) {
   z.hp -= dmg; z.hitT = 0.15;
-  z.stagger = z.type === 'brute' ? 0.08 : 0.22 + knock * 0.4;
-  const kb = z.type === 'brute' ? knock * 0.4 : knock;
+  z.stagger = z.def.heavy ? (z.type === 'boss' ? 0.03 : 0.08) : 0.22 + knock * 0.4;
+  const kb = z.def.heavy ? knock * (z.type === 'boss' ? 0.15 : 0.4) : knock;
   z.x += dx * kb; z.y += dy * kb; collide(z, z.r);
   if (head) G.stats.heads++;
   G.ev.push({ t: 'hit', x: z.x, y: z.y, z, head, dx, dy });
@@ -422,6 +431,7 @@ function damageZombie(z, dmg, dx, dy, head, knock = 0.12) {
     z.lie = (Math.cos(z.ang) * dx + Math.sin(z.ang) * dy) > 0 ? 1 : -1;
     G.stats.kills++;
     G.ev.push({ t: 'kill', x: z.x, y: z.y, z, dx, dy });
+    zombieDied(z);
   } else alertZombie(z, 12);
 }
 function startReload() {
@@ -440,7 +450,7 @@ function shove() {
     const dx = z.x - p.x, dy = z.y - p.y, d = Math.hypot(dx, dy);
     if (d > SHOVE.radius + z.r || !los(p.x, p.y, z.x, z.y)) continue;
     hits++;
-    const nx = d > 0.01 ? dx / d : Math.cos(p.ang), ny = d > 0.01 ? dy / d : Math.sin(p.ang), heavy = z.type === 'brute';
+    const nx = d > 0.01 ? dx / d : Math.cos(p.ang), ny = d > 0.01 ? dy / d : Math.sin(p.ang), heavy = !!z.def.heavy;
     damageZombie(z, SHOVE.dmg, nx, ny, false, 0);
     if (z.dead) continue;
     const dist = heavy ? SHOVE.bruteThrow : SHOVE.throw;
@@ -800,6 +810,71 @@ function updateZombies(dt) {
   }
 }
 
+/* ---------- Wer die Schlüssel trägt: Boss, Horde, Träger-Zombies ---------- */
+function zombieDied(z) {
+  if (z.carry) dropCarried(z.carry, z.x, z.y);
+  const h = G.horde;
+  if (z.horde && h && h.state === 'on') {
+    h.left--;
+    // der vorletzte Zombie der Horde lässt die Karte fallen
+    if (h.left === 1 || (h.left <= 0 && h.loot.hidden)) dropCarried(h.loot, z.x, z.y);
+    if (h.left <= 0) h.state = 'done';
+  }
+}
+function dropCarried(l, x, y) {
+  if (!l.hidden) return;
+  // auf ein freies Feld legen (Leichen können halb in Möbeln liegen)
+  const L = G.L;
+  let bx = x, by = y;
+  if (L.block[Math.floor(y) * L.W + Math.floor(x)] !== B_FREE) {
+    let bd = 9;
+    for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) {
+      const cx = Math.floor(x) + dx, cy = Math.floor(y) + dy;
+      if (L.block[cy * L.W + cx] !== B_FREE || L.grid[cy * L.W + cx] !== C_FLOOR) continue;
+      const d = Math.hypot(cx + 0.5 - x, cy + 0.5 - y);
+      if (d < bd) { bd = d; bx = cx + 0.5; by = cy + 0.5; }
+    }
+  }
+  l.x = bx; l.y = by; l.hidden = false;
+  G.ev.push({ t: 'keyDrop', kind: l.type, color: l.color, x: bx, y: by });
+}
+function updateKeyHolders() {
+  const p = G.p, L = G.L, h = G.horde;
+  if (h && h.state === 'wait') {
+    const inRoom = L.room[Math.floor(p.y) * L.W + Math.floor(p.x)] === h.room;
+    if (inRoom || Math.hypot(p.x - h.x, p.y - h.y) < 5) startHorde();
+  }
+  // Hordenzombies geben nie auf – sonst könnte die Karte unerreichbar bleiben
+  if (h && h.state === 'on') for (const z of G.zs) if (z.horde && !z.dead && z.state !== 'down' && z.state !== 'rise') { z.alertT = Math.max(z.alertT, 5); if (z.state === 'idle') z.state = 'chase'; }
+  if (!G.bossSeen) for (const z of G.zs) if (z.type === 'boss' && !z.dead && z.inView) { G.bossSeen = true; G.ev.push({ t: 'boss', z }); alertZombie(z, 30); }
+}
+// Horde: kommt aus allen Richtungen, außer Sicht, auf dem Weg erreichbar
+function startHorde() {
+  const h = G.horde, L = G.L, W = L.W, p = G.p;
+  h.state = 'on';
+  const cands = [];
+  for (let i = 0; i < G.flow.length; i++) {
+    const f = G.flow[i];
+    if (f < 7 || f > 20 || L.block[i] !== B_FREE || L.grid[i] !== C_FLOOR) continue;
+    const cx = i % W + 0.5, cy = Math.floor(i / W) + 0.5;
+    if (simCanSee(cx, cy)) continue;
+    cands.push(i);
+  }
+  let made = 0;
+  for (let k = 0; k < h.n * 4 && made < h.n && cands.length; k++) {
+    const i = cands.splice(Math.floor(Math.random() * cands.length), 1)[0];
+    const lv = G.levelNo, r = Math.random();
+    const type = lv >= 5 && r < 0.08 ? 'brute' : r < 0.25 ? 'runner' : 'walker';
+    const z = makeZombie(type, i % W + 0.5 + rnd(-0.2, 0.2), Math.floor(i / W) + 0.5 + rnd(-0.2, 0.2), 'idle');
+    z.horde = true; z.state = 'chase'; z.alertT = 40;
+    G.zs.push(z); made++;
+  }
+  h.n = h.left = made;
+  if (made < 2) dropCarried(h.loot, h.x, h.y);          // Notfall: kein Platz für eine Horde
+  makeNoise(30, 20);
+  G.ev.push({ t: 'horde', n: made });
+}
+
 /* ---------- Nachschub: neue Zombies weit weg und außer Sicht ---------- */
 function spawnFar(n, hunting) {
   const L = G.L, W = L.W, p = G.p;
@@ -823,7 +898,7 @@ function updatePickups(dt) {
   const p = G.p;
   p.nearWeapon = null;
   for (const l of G.loot) {
-    if (l.taken) continue;
+    if (l.taken || l.hidden) continue;
     const d = Math.hypot(l.x - p.x, l.y - p.y);
     // Waffen hebt man per Knopf auf (man soll nicht ausversehen tauschen)
     if (l.type === 'weapon') {
@@ -888,6 +963,7 @@ function simUpdate(dt, inp) {
   if (pc !== G.flowCell || G.flowT <= 0) { computeFlow(); G.flowT = 0.5; }
   updateZombies(dt);
   updatePickups(dt);
+  updateKeyHolders();
   computeView();
   G.seenT -= dt;
   if (G.seenT <= 0) { G.seenT = 0.15; updateSeen(); }
