@@ -66,7 +66,7 @@ function makeZombie(type, x, y, state) {
     id: G.zid++, type, def: d, x, y, hp: d.hp, maxHp: d.hp, r: d.r, ang: Math.random() * TAU, state,
     alertT: 0, percT: Math.random() * 0.2, sees: false, inView: false, everSeen: false,
     atkT: 0, stagger: 0, wx: null, wy: null, wT: rnd(1, 4), groanT: rnd(3, 12), dead: false, deadT: 0,
-    riseT: 0, spd: 0, speedMul: rnd(0.85, 1.15), hitT: 0, lie: Math.random() < 0.5 ? 1 : -1
+    riseT: 0, spd: 0, vx: 0, vy: 0, speedMul: rnd(0.85, 1.15), hitT: 0, lie: Math.random() < 0.5 ? 1 : -1
   };
 }
 
@@ -188,6 +188,15 @@ function computeFlow() {
 function flowAt(x, y) { const L = G.L; return G.flow[Math.floor(y) * L.W + Math.floor(x)]; }
 const DIRS8 = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
 const FLOW_DIR = [0, 0], CHASE_DIR = [0, 0];
+// weiche Bewegung: Geschwindigkeit nähert sich der Zielrichtung an (kein Zickzack an Rasterkanten)
+function zMove(z, dx, dy, s, dt) {
+  const k = Math.min(1, dt * (z.type === 'runner' ? 5 : 7));
+  z.vx += (dx * s - z.vx) * k; z.vy += (dy * s - z.vy) * k;
+  moveEnt(z, z.vx, z.vy, dt, z.r);
+  const v = Math.hypot(z.vx, z.vy);
+  z.spd = v;
+  if (v > 0.05) z.ang += angDiff(z.ang, Math.atan2(z.vy, z.vx)) * Math.min(1, dt * 7);
+}
 function flowDir(z) {
   const L = G.L, W = L.W, cx = Math.floor(z.x), cy = Math.floor(z.y);
   const here = G.flow[cy * W + cx];
@@ -572,10 +581,8 @@ function updateZombies(dt) {
       if (dir) {
         let s = z.def.speed * z.speedMul * lvlMul * (z.stagger > 0 ? 0.25 : 1);
         if (z.type === 'runner' && !z.sees) s *= 0.75;
-        moveEnt(z, dir[0] * s, dir[1] * s, dt, z.r);
-        z.spd = s;
-        z.ang += angDiff(z.ang, Math.atan2(dir[1], dir[0])) * Math.min(1, dt * 6);
-      }
+        zMove(z, dir[0], dir[1], s, dt);
+      } else { z.vx *= 0.8; z.vy *= 0.8; }
       if (z.alertT <= 0) { z.state = 'idle'; z.wT = rnd(1, 3); }
     } else {
       // Herumschlurfen
@@ -593,9 +600,7 @@ function updateZombies(dt) {
         if (wd < 0.2) z.wx = null;
         else {
           const s = z.def.wander * z.speedMul;
-          moveEnt(z, wx / wd * s, wy / wd * s, dt, z.r);
-          z.spd = s;
-          z.ang += angDiff(z.ang, Math.atan2(wy, wx)) * Math.min(1, dt * 3);
+          zMove(z, wx / wd, wy / wd, s, dt);
         }
       }
     }

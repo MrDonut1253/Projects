@@ -114,7 +114,8 @@ function makeHuman(o) {
   const neck = grp(torso, 0, 0.56, 0);
   const head = grp(neck, 0, 0, 0);
   mk(buildHead(o), head, mat, true);
-  if (o.eyes) { const e = mk(buildEyes(o.eyes), head, EYE_MAT); e.userData.noGhost = true; }
+  let eyes = null;
+  if (o.eyes) { eyes = mk(buildEyes(o.eyes), head, EYE_MAT); eyes.userData.noGhost = true; }
   const shL = grp(torso, -0.27 * o.w, 0.5, 0), shR = grp(torso, 0.27 * o.w, 0.5, 0);
   mk(buildUpperArm(o), shL); mk(buildUpperArm(o), shR);
   const elL = grp(shL, 0, -0.29, 0), elR = grp(shR, 0, -0.29, 0);
@@ -146,7 +147,7 @@ function makeHuman(o) {
     if (shoulderGun) { shoulderGun.visible = long; if (long) shoulderGun.geometry = longGunGeo(look); }
   };
   return {
-    root, body, hips, torso, neck, head, shL, shR, elL, elR, thL, thR, knL, knR, ghosts, setGun, mat, disposable, get gun() { return shoulderGun; },
+    root, body, hips, torso, neck, head, shL, shR, elL, elR, thL, thR, knL, knR, ghosts, setGun, mat, disposable, get gun() { return shoulderGun; }, eyes,
     look: o.gun ? 'pistol' : '', phase: Math.random() * 10, bar: null, o
   };
 }
@@ -361,6 +362,7 @@ function zDangle(m, sh, el, zr, ph, runner, a) { sh.rotation.set(Math.sin(m.phas
 function animZombie(m, z, dt, t) {
   // Leiche, die fertig umgefallen ist: Pose bleibt, nichts mehr rechnen
   if (z.dead && m.settled) return;
+  if (z.dead && !m.deadInit) { m.deadInit = true; m.mat.emissive.setRGB(0, 0, 0); if (m.eyes) m.eyes.visible = false; }   // tot: kein Leuchten
   if (z.dead && z.deadT > 0.8) m.settleNext = true;
   resetLimbs(m);
   const off = m.off;
@@ -389,6 +391,22 @@ function animZombie(m, z, dt, t) {
   const spd = z.spd, runner = z.type === 'runner', brute = z.type === 'brute';
   const a = Math.min(1, spd / (runner ? 2.4 : 1.2));
   const za = a * (runner ? 1 : 0.75);
+  if (runner) {
+    // Sprint: weite Schritte, hohe Knie, Arme pumpen gegengleich, Kopf nach vorne
+    const amp = 0.72 * a;
+    m.phase += dt * (stepRate(spd, amp) + 0.4);
+    const sN = Math.sin(m.phase), cN = Math.cos(m.phase);
+    m.thL.rotation.x = sN * amp; m.thR.rotation.x = -sN * amp;
+    m.knL.rotation.x = (Math.max(0, Math.sin(m.phase + 1.9)) * 1.5 + 0.15) * a;
+    m.knR.rotation.x = (Math.max(0, Math.sin(m.phase + 1.9 + Math.PI)) * 1.5 + 0.15) * a;
+    m.body.position.y = Math.abs(cN) * 0.06 * a;
+    m.torso.rotation.y = -sN * 0.16 * a;
+    m.torso.rotation.x = 0.28 + 0.1 * a;
+    m.neck.rotation.x = -0.25;
+    m.neck.rotation.z = m.headTilt * 0.4;
+    m.shL.rotation.set(-sN * 0.95 * a - 0.15, 0, 0.12); m.elL.rotation.x = -1.35;
+    m.shR.rotation.set(sN * 0.95 * a - 0.15, 0, -0.12); m.elR.rotation.x = -1.35;
+  } else {
   m.phase += dt * (stepRate(spd, 0.6 * za) + 0.4);           // +0,4: leichtes Schwanken auch im Stehen
   walkCycle(m, za, m.limp);
   // Haltung: gekrümmt, schwankend
@@ -398,9 +416,9 @@ function animZombie(m, z, dt, t) {
   m.neck.rotation.x = -m.hunch * 0.6 + Math.sin(m.phase + off) * 0.08;
   // Arme
   const sway = Math.sin(m.phase * 0.5 + off) * 0.12;
-  if (m.armMode === 2) zDangle(m, m.shL, m.elL, 0.12, 0, runner, a); else zReach(m.shL, m.elL, 1, 0.12, sway);
-  if (m.armMode === 0) zReach(m.shR, m.elR, -1, -0.12, sway); else zDangle(m, m.shR, m.elR, -0.12, Math.PI, runner, a);
-  if (runner) m.torso.rotation.x = 0.45 + a * 0.15;
+  if (m.armMode === 2) zDangle(m, m.shL, m.elL, 0.12, 0, false, a); else zReach(m.shL, m.elL, 1, 0.12, sway);
+  if (m.armMode === 0) zReach(m.shR, m.elR, -1, -0.12, sway); else zDangle(m, m.shR, m.elR, -0.12, Math.PI, false, a);
+  }
   if (brute) { m.torso.rotation.x = 0.22; m.body.position.y *= 1.6; }
   // Angriff: ausholen (atkT > 0) und zuschlagen (atkT < 0)
   if (z.atkT > 0) {
@@ -420,5 +438,5 @@ function animZombie(m, z, dt, t) {
     m.shL.rotation.z += 0.3 * k; m.shR.rotation.z -= 0.3 * k;
     m.mat.emissive.setRGB(0.32 * k, 0.1 * k, 0.08 * k);
   } else if (m.mat.emissive.r) m.mat.emissive.setRGB(0, 0, 0);
-  if (z.stagger > 0) m.body.rotation.z = Math.sin(t * 25) * 0.08;
+  if (z.stagger > 0) m.body.rotation.z = Math.sin(t * 9) * 0.06;
 }
