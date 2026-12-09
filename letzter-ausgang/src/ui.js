@@ -45,7 +45,9 @@ function uiHud(dt) {
   // Schaden: roter Rand, bei wenig Leben pulsierend
   UI.hurt = Math.max(0, UI.hurt - dt * 2.2);
   const low = p.hp < 30 && !p.dead ? 0.25 + 0.15 * Math.sin(performance.now() / 180) : 0;
-  uiSet('vignette', 'vig', Math.min(1, UI.hurt + low).toFixed(2), (e, v) => e.style.opacity = v);
+  const vig = Math.min(1, UI.hurt + low);
+  POST.hurtV = vig;                                   // mit Nachbearbeitung: rote Vignette im Bild
+  uiSet('vignette', 'vig', POST.on ? '0' : vig.toFixed(2), (e, v) => e.style.opacity = v);
   // Nachlade-Ring
   const rf = p.reloadT > 0 ? 1 - p.reloadT / curW().reload : 0;
   uiSet('reloadRing', 'ring', Math.round(rf * 40), (e, v) => e.style.setProperty('--p', (v / 40 * 100) + '%'));

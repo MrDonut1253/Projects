@@ -338,6 +338,8 @@ function damageZombie(z, dmg, dx, dy, head, knock = 0.12) {
   G.ev.push({ t: 'hit', x: z.x, y: z.y, z, head, dx, dy });
   if (z.hp <= 0) {
     z.dead = true; z.deadT = 0; z.everSeen = true;
+    // fällt in Schussrichtung: von hinten getroffen nach vorne, sonst nach hinten
+    z.lie = (Math.cos(z.ang) * dx + Math.sin(z.ang) * dy) > 0 ? 1 : -1;
     G.stats.kills++;
     G.ev.push({ t: 'kill', x: z.x, y: z.y, z, dx, dy });
   } else alertZombie(z, 12);

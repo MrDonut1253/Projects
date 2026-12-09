@@ -8,7 +8,7 @@ from zoneinfo import ZoneInfo
 
 ROOT = pathlib.Path(__file__).resolve().parent
 SRC = ROOT / 'src'
-ORDER = ['rng.js', 'weapons.js', 'levelgen.js', 'sim.js', 'audio.js', 'input.js', 'render.js', 'ui.js', 'main.js']
+ORDER = ['rng.js', 'weapons.js', 'levelgen.js', 'sim.js', 'audio.js', 'input.js', 'render.js', 'post.js', 'env.js', 'fx.js', 'chars.js', 'ui.js', 'main.js']
 
 tpl = (SRC / 'index.html').read_text(encoding='utf-8')
 three = (ROOT / 'vendor' / 'three.min.js').read_text(encoding='utf-8')

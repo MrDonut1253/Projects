@@ -35,7 +35,12 @@ letzter-ausgang/
   src/sim.js        Spiellogik: Spieler, Pistole, Zombie-KI, Kollision, Sichtkegel    ← reine Logik
   src/audio.js      synthetischer Ton (WebAudio)
   src/input.js      Touch-Sticks, Tastatur, Maus
-  src/render.js     three.js-Grafik, Sichtmaske, Wand-Cutaway, Effekte
+  src/weapons.js    Waffenklassen, Munition, Werte                                    ← reine Daten
+  src/render.js     three.js-Grafik: Szene, Licht (Sichtkegel als Licht mit Schatten), Möbel, Kamera
+  src/env.js        Böden (Dielen, Fliesen, Teppich, Beton), Wände, Fenster mit Mondlicht, Türen, Wanddetails
+  src/chars.js      Figuren mit Gelenken (Hüfte, Knie, Schulter, Ellbogen) und Animation
+  src/fx.js         Patronenhülsen, Blutspritzer, Staub im Lichtkegel, Mündungsfeuer
+  src/post.js       Nachbearbeitung: Bloom, Farbstimmung, Vignette, Filmkorn
   src/ui.js         HUD, Minikarte, Menüs
   src/main.js       Spielablauf, Speichern
   src/index.html    Oberfläche & CSS

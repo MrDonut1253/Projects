@@ -101,6 +101,7 @@ function sfx(name, vol = 1) {
     case 'stab': _noise(t, 0.1, 0.35, 'highpass', 3500, 2500, 1.2); break;
     case 'stabHit': _noise(t + 0.05, 0.1, 0.6, 'lowpass', 1200, 300, 2); break;
     case 'knife': _tone(t, 0.08, 0.15, 'triangle', 1800, 2600); _noise(t, 0.15, 0.2, 'highpass', 4000, 6000, 2); break;
+    case 'tink': _tone(t, 0.06, 0.06 * vol, 'triangle', rnd(3200, 4200), rnd(2600, 3200)); _tone(t + 0.07, 0.05, 0.04 * vol, 'triangle', rnd(3000, 4000), 2800); break;
     case 'swap':
       _noise(t, 0.05, 0.35, 'bandpass', 1500, 1300, 3); _noise(t + 0.12, 0.06, 0.4, 'bandpass', 2200, 1900, 3);
       break;
