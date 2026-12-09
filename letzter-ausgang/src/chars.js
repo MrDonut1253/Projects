@@ -136,9 +136,17 @@ function makeHuman(o) {
       if (c === armRMesh) c.userData.ghost = g;
     }
   }
-  const setGun = look => { armRMesh.geometry = buildForearm(o, look); if (armRMesh.userData.ghost) armRMesh.userData.ghost.geometry = armRMesh.geometry; };
+  // Langwaffen liegen an der Schulter (am Torso befestigt), Pistolen hält die Hand
+  let shoulderGun = null;
+  if (o.gun) { shoulderGun = new THREE.Mesh(new THREE.BufferGeometry(), mat); shoulderGun.visible = false; shoulderGun.renderOrder = 2; torso.add(shoulderGun); }   // nach dem Umriss zeichnen
+  const setGun = look => {
+    const long = !!LONG_HOLD[look];
+    armRMesh.geometry = buildForearm(o, long ? '' : look);
+    if (armRMesh.userData.ghost) armRMesh.userData.ghost.geometry = armRMesh.geometry;
+    if (shoulderGun) { shoulderGun.visible = long; if (long) shoulderGun.geometry = longGunGeo(look); }
+  };
   return {
-    root, body, hips, torso, neck, head, shL, shR, elL, elR, thL, thR, knL, knR, ghosts, setGun, mat, disposable,
+    root, body, hips, torso, neck, head, shL, shR, elL, elR, thL, thR, knL, knR, ghosts, setGun, mat, disposable, get gun() { return shoulderGun; },
     look: o.gun ? 'pistol' : '', phase: Math.random() * 10, bar: null, o
   };
 }
@@ -197,34 +205,122 @@ function walkCycle(m, a, limp = 0) {
   m.torso.rotation.y = -s * 0.12 * a;
 }
 function resetLimbs(m) {
-  for (const j of [m.shL, m.shR, m.elL, m.elR, m.thL, m.thR, m.knL, m.knR, m.torso, m.head, m.neck, m.hips]) j.rotation.set(0, 0, 0);
+  for (const j of [m.shL, m.shR, m.elL, m.elR, m.thL, m.thR, m.knL, m.knR, m.torso, m.head, m.neck, m.hips]) j.rotation.set(0, 0, 0);   // setzt auch das Quaternion zurück
   m.body.position.set(0, 0, 0); m.body.rotation.set(0, 0, 0);
 }
 
+// Langwaffen: Werte in den ursprünglichen Waffen-Koordinaten (Lauf entlang -y):
+// butt = Kolbenende, grip = rechte Hand (Pistolengriff), fore = linke Hand (Handschutz/Pumpe)
+const LONG_HOLD = {
+  smg: { butt: -0.5, grip: -0.62, fore: -0.84 }, smgsd: { butt: -0.5, grip: -0.62, fore: -0.84 },
+  shotgun: { butt: -0.37, grip: -0.6, fore: -0.95 }, double: { butt: -0.36, grip: -0.62, fore: -0.86 },
+  rifle: { butt: -0.35, grip: -0.62, fore: -0.95 }, sniper: { butt: -0.48, grip: -0.64, fore: -0.98 }
+};
+// Lage an der Schulter (Torso-Koordinaten): rechts neben der Mitte, auf Schulterhöhe
+const GUN_X = 0.12, GUN_Y = 0.4;
+function longGunGeo(look) {
+  return HGEO['lg-' + look] || (HGEO['lg-' + look] = (() => { const g = gunParts(new GB(), look).build(); g.rotateX(-Math.PI / 2); return g; })());   // Lauf nach vorne (+z), oben bleibt oben
+}
+// Punkt auf der Waffe (ursprüngliche Koordinaten y, z) -> Waffen-Mesh-Koordinaten
+const gunPt = (v, y, z) => v.set(0, z, -y);
+
+// Griffpunkt der linken Hand an der Pistole (Abstand vor der rechten Hand, Unterarm-Koordinaten)
+const GRIP = { pistol: [-0.07, -0.3, -0.02], magnum: [-0.07, -0.33, -0.02], smg: [-0.02, -0.52, -0.04], smgsd: [-0.02, -0.52, -0.04],
+  shotgun: [-0.02, -0.66, 0.0], double: [-0.02, -0.56, 0.0], rifle: [-0.02, -0.68, 0.0], sniper: [-0.02, -0.72, 0.0] };
+const _ik = { t: new THREE.Vector3(), v: new THREE.Vector3(), u: new THREE.Vector3(), f: new THREE.Vector3(), w: new THREE.Vector3(), x: new THREE.Vector3(),
+  pole: new THREE.Vector3(), m: new THREE.Matrix4(), e: new THREE.Vector3() };
+// Zwei-Gelenk-IK: Schulter sh + Ellbogen el so drehen, dass die Hand (Unterarm-y -0.25) den Punkt (Torso-Koordinaten) erreicht
+function armIK(sh, el, target, side) {
+  const A = 0.29, B = 0.25;
+  const v = _ik.v.copy(target).sub(sh.position);
+  let d = v.length();
+  d = clamp(d, Math.abs(A - B) + 0.02, A + B - 0.005);
+  const dir = v.normalize();
+  // Ellbogen zeigt nach außen-unten
+  const pole = _ik.pole.set(side * 0.8, -1, -0.25).normalize();
+  const perp = _ik.w.copy(pole).addScaledVector(dir, -pole.dot(dir)).normalize();
+  const alpha = Math.acos(clamp((A * A + d * d - B * B) / (2 * A * d), -1, 1));
+  const u = _ik.u.copy(dir).multiplyScalar(Math.cos(alpha)).addScaledVector(perp, Math.sin(alpha));   // Oberarm-Richtung
+  // Unterarm-Richtung vom Ellbogen zum Ziel
+  const elbow = _ik.e.copy(u).multiplyScalar(A);
+  const f = _ik.f.copy(dir).multiplyScalar(d).sub(elbow).normalize();
+  // Basis der Schulter: lokale -y = Oberarm, lokale +z = Richtung, in die der Unterarm abknickt
+  const yAx = u.clone().negate();
+  const zAx = f.clone().addScaledVector(u, -f.dot(u)).normalize();
+  const xAx = _ik.x.copy(yAx).cross(zAx).normalize();
+  _ik.m.makeBasis(xAx, yAx, zAx);
+  sh.quaternion.setFromRotationMatrix(_ik.m);
+  const inner = Math.acos(clamp((A * A + B * B - d * d) / (2 * A * B), -1, 1));
+  el.rotation.set(-(Math.PI - inner), 0, 0);
+}
+
 function animPlayer(pm, p, dt, t) {
-  const spd = Math.hypot(p.vx, p.vy), a = Math.min(1, spd / 2.2);
+  const spd = Math.hypot(p.vx, p.vy), a = Math.min(1, spd / 2.4);
   resetLimbs(pm);
-  pm.phase += dt * (2.5 + spd * 3.2);
-  walkCycle(pm, a);
-  // Atmen im Stand
-  pm.torso.rotation.x = Math.sin(t * 1.8) * 0.02 * (1 - a) + 0.06 * a;
-  // Waffe im Anschlag, beide Hände an der Waffe
+  // Bewegungsrichtung relativ zum Blick: vorwärts / seitwärts / rückwärts
+  let rel = 0;
+  if (spd > 0.15) rel = angDiff(p.ang, Math.atan2(p.vy, p.vx));
+  const back = Math.abs(rel) > Math.PI / 2 + 0.2;
+  let legYaw = back ? rel - Math.sign(rel) * Math.PI : rel;            // Beine zeigen entlang der Laufachse
+  legYaw = clamp(legYaw, -1.0, 1.0) * Math.min(1, spd / 0.6);
+  pm.hipYaw = (pm.hipYaw || 0) + (legYaw - (pm.hipYaw || 0)) * Math.min(1, dt * 10);
+  const fwd = Math.cos(rel) * a, side = Math.sin(rel) * a;
+  // Schritte: ruhig und gleitend
+  pm.phase += dt * (2.2 + spd * 3.0) * (back ? -1 : 1);
+  const s = Math.sin(pm.phase), c = Math.cos(pm.phase);
+  pm.thL.rotation.x = s * 0.5 * a; pm.thR.rotation.x = -s * 0.5 * a;
+  pm.knL.rotation.x = Math.max(0, Math.sin(pm.phase + (back ? -1.7 : 1.7))) * 0.85 * a + 0.08 * a;
+  pm.knR.rotation.x = Math.max(0, Math.sin(pm.phase + (back ? -1.7 : 1.7) + Math.PI)) * 0.85 * a + 0.08 * a;
+  pm.body.position.y = Math.abs(c) * 0.018 * a;                           // leichtes Federn (Füße bleiben über dem Boden)
+  pm.hips.rotation.y = -pm.hipYaw;                                       // Becken dreht in Laufrichtung
+  pm.hips.rotation.z = s * 0.015 * a + Math.sin(t * 0.7) * 0.01 * (1 - a);
+  // Oberkörper: bleibt auf das Ziel ausgerichtet, lehnt sich in die Bewegung, atmet
+  pm.torso.rotation.y = pm.hipYaw - s * 0.04 * a;
+  pm.torso.rotation.x = 0.1 * Math.max(0, fwd) - 0.05 * Math.max(0, -fwd) + Math.sin(t * 1.8) * 0.018 * (1 - a) + 0.05;
+  pm.torso.rotation.z = -side * 0.09;
+  pm.neck.rotation.x = -pm.torso.rotation.x * 0.7;                       // Kopf bleibt ruhig
+  pm.neck.rotation.z = -pm.torso.rotation.z * 0.6;
+  // Waffe im Anschlag mit Rückstoß und leichtem Schritt-Wippen
+  const W = curW(), look = W.look, heavy = W.cls !== 'pistol';
   const kick = p.shotT < 0.12 ? (0.12 - p.shotT) / 0.12 : 0;
-  const W = curW(), heavy = W.cls !== 'pistol';
-  pm.shR.rotation.set(-Math.PI / 2 - kick * 0.35 + (heavy ? 0.05 : 0), 0, -0.1);
-  pm.elR.rotation.x = -0.05;
-  pm.shL.rotation.set(-1.35 - kick * 0.25, 0, heavy ? 0.42 : 0.62);
-  pm.elL.rotation.x = heavy ? -0.15 : -0.45;
-  pm.torso.rotation.x -= kick * 0.08;
-  pm.torso.rotation.y += heavy ? -0.12 : 0;
+  const bob = Math.sin(pm.phase * 2) * 0.025 * a, sway = (1 - (p.steady || 0)) * Math.sin(t * 2.3) * 0.015;
+  const hold = LONG_HOLD[look];
+  const busy = p.reloadT > 0 || p.switchT > 0 || p.shoveT > 0 || p.knifeT > 0 || p.dead;
+  pm.torso.rotation.x -= kick * 0.06;
+  if (hold) {
+    // Langwaffe: Kolben in der rechten Schulter, Lauf waagrecht nach vorne; Rückstoß drückt in die Schulter
+    const g = pm.gun;
+    g.position.set(GUN_X, GUN_Y + bob * 0.4, hold.butt - kick * 0.06);   // Kolbenende liegt bei Torso-z ≈ 0
+    g.rotation.set(-kick * 0.12 + sway * 0.5, sway, 0);
+    if (p.switchT > 0) g.rotation.x = (p.switchT / SWAP_TIME) * 0.9;     // beim Wechseln nach unten
+    if (p.reloadT > 0) { const k = Math.sin((1 - p.reloadT / W.reload) * Math.PI); g.rotation.x = 0.35 * k; g.rotation.z = 0.4 * k; }
+    pm.torso.updateMatrixWorld(true);
+    // rechte Hand am Griff, linke Hand am Handschutz – beide per IK
+    const tR = _ik.t; gunPt(tR, hold.grip, -0.09); g.updateMatrix(); tR.applyMatrix4(g.matrix);
+    armIK(pm.shR, pm.elR, tR, 1);
+    if (!busy) { const tL = _ik.t; gunPt(tL, hold.fore, -0.05); tL.applyMatrix4(g.matrix); armIK(pm.shL, pm.elL, tL, -1); }
+  } else {
+    // Pistole: beide Arme nach vorne, linke Hand stützt den Griff
+    pm.shR.rotation.set(-Math.PI / 2 - kick * 0.4 + bob, sway, -0.12);
+    pm.elR.rotation.x = -0.06;
+    if (!busy) {
+      pm.root.updateMatrixWorld(true);
+      const g = GRIP[look] || GRIP.pistol;
+      const tgt = _ik.t.set(g[0], g[1], g[2]);
+      pm.elR.localToWorld(tgt);
+      pm.torso.worldToLocal(tgt);
+      armIK(pm.shL, pm.elL, tgt, -1);
+    }
+  }
   // Nachladen: linke Hand holt neues Magazin, Waffe kippt
   if (p.reloadT > 0) {
     const f = 1 - p.reloadT / W.reload, k = Math.sin(f * Math.PI);
     pm.shL.rotation.set(-0.5 - (1 - k) * 0.6, 0, 0.3); pm.elL.rotation.x = -1.2 * k;
-    pm.shR.rotation.x = -1.1; pm.shR.rotation.z = -0.35; pm.elR.rotation.x = -0.5;
+    if (!hold) { pm.shR.rotation.set(-1.05, 0, -0.4); pm.elR.rotation.x = -0.55; }
+    pm.torso.rotation.x += 0.08 * k;
   }
   // Waffe wechseln: kurz nach unten
-  if (p.switchT > 0) { const k = p.switchT / SWAP_TIME; pm.shR.rotation.x = -Math.PI / 2 + k * 1.2; pm.shL.rotation.x = -0.4; }
+  if (p.switchT > 0) { const k = p.switchT / SWAP_TIME; if (!hold) pm.shR.rotation.x = -Math.PI / 2 + k * 1.2; pm.shL.rotation.set(-0.4, 0, 0.1); }
   // Schubsen: Arme ausbreiten, Drehung
   if (p.shoveT > 0) {
     const f = 1 - p.shoveT / SHOVE.anim, sw = Math.sin(f * Math.PI);

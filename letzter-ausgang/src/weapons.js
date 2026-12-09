@@ -41,22 +41,22 @@ const WEAPONS = {
   doppel: { name: 'Doppelflinte', cls: 'shotgun', ammo: 's', dmg: 16, pellets: 10, mag: 2, cd: 0.22, reload: 1.9, range: 8, noise: 30,
     spreadMax: 0.2, spreadMove: 0.24, spreadMin: 0.13, headMin: 0.05, headMax: 0.12, steadyTime: 0.3, recoil: 0.4, speed: 0.95, knock: 0.45, len: 0.95, sound: 'shotgun', look: 'double', minLevel: 2, weight: 3 },
   autoflinte: { name: 'Automatikflinte', cls: 'shotgun', ammo: 's', dmg: 16, pellets: 7, mag: 8, cd: 0.32, reload: 3.0, range: 10, noise: 28,
-    spreadMax: 0.16, spreadMove: 0.2, spreadMin: 0.1, headMin: 0.05, headMax: 0.12, steadyTime: 0.35, recoil: 0.5, speed: 0.9, knock: 0.3, len: 1.05, sound: 'shotgun', look: 'shotgun', minLevel: 4, weight: 2 },
+    spreadMax: 0.16, spreadMove: 0.2, spreadMin: 0.1, headMin: 0.05, headMax: 0.12, steadyTime: 0.35, recoil: 0.5, speed: 0.9, knock: 0.3, len: 1.0, sound: 'shotgun', look: 'shotgun', minLevel: 4, weight: 2 },
   // ---- Maschinenpistolen ----
   mp: { name: 'Maschinenpistole', cls: 'smg', ammo: 'p', dmg: 19, mag: 30, cd: 0.075, burst: 4, reload: 1.7, range: 20, noise: 20,
-    spreadMax: 0.06, spreadMove: 0.08, spreadMin: 0.025, headMax: 0.2, steadyTime: 0.3, recoil: 0.85, speed: 0.97, len: 0.75, sound: 'smg', look: 'smg', minLevel: 2, weight: 4 },
+    spreadMax: 0.06, spreadMove: 0.08, spreadMin: 0.025, headMax: 0.2, steadyTime: 0.3, recoil: 0.85, speed: 0.97, len: 0.5, sound: 'smg', look: 'smg', minLevel: 2, weight: 4 },
   mpsd: { name: 'Schallgedämpfte MP', cls: 'smg', ammo: 'p', dmg: 20, mag: 25, cd: 0.085, burst: 3, reload: 1.8, range: 20, noise: 7,
-    spreadMax: 0.055, spreadMove: 0.075, spreadMin: 0.02, headMax: 0.22, steadyTime: 0.3, recoil: 0.85, speed: 0.97, len: 0.95, sound: 'silenced', look: 'smgsd', minLevel: 3, weight: 2 },
+    spreadMax: 0.055, spreadMove: 0.075, spreadMin: 0.02, headMax: 0.22, steadyTime: 0.3, recoil: 0.85, speed: 0.97, len: 0.75, sound: 'silenced', look: 'smgsd', minLevel: 3, weight: 2 },
   // ---- Sturmgewehre ----
   stgw: { name: 'Sturmgewehr', cls: 'rifle', ammo: 'r', dmg: 36, mag: 30, cd: 0.1, burst: 3, reload: 2.1, range: 28, noise: 24,
-    spreadMax: 0.045, spreadMove: 0.075, spreadMin: 0.008, headMax: 0.35, steadyTime: 0.45, recoil: 0.7, speed: 0.92, len: 1.1, sound: 'rifle', look: 'rifle', minLevel: 3, weight: 3 },
+    spreadMax: 0.045, spreadMove: 0.075, spreadMin: 0.008, headMax: 0.35, steadyTime: 0.45, recoil: 0.7, speed: 0.92, len: 0.95, sound: 'rifle', look: 'rifle', minLevel: 3, weight: 3 },
   kampf: { name: 'Kampfgewehr', cls: 'rifle', ammo: 'r', dmg: 55, mag: 20, cd: 0.14, burst: 2, reload: 2.4, range: 30, noise: 26, pierce: 1,
-    spreadMax: 0.05, spreadMove: 0.085, spreadMin: 0.005, headMax: 0.45, steadyTime: 0.5, recoil: 0.6, speed: 0.9, knock: 0.2, len: 1.15, sound: 'rifle', look: 'rifle', minLevel: 5, weight: 2 },
+    spreadMax: 0.05, spreadMove: 0.085, spreadMin: 0.005, headMax: 0.45, steadyTime: 0.5, recoil: 0.6, speed: 0.9, knock: 0.2, len: 0.98, sound: 'rifle', look: 'rifle', minLevel: 5, weight: 2 },
   // ---- Scharfschützengewehre ----
   jagd: { name: 'Jagdgewehr', cls: 'sniper', ammo: 'r', dmg: 130, mag: 5, cd: 1.0, reload: 2.5, range: 40, noise: 30, pierce: 2,
-    spreadMax: 0.09, spreadMove: 0.14, spreadMin: 0.0015, headMax: 0.6, steadyTime: 0.8, recoil: 0, speed: 0.86, knock: 0.35, len: 1.25, focusR: 30, sound: 'sniper', look: 'sniper', minLevel: 3, weight: 2 },
+    spreadMax: 0.09, spreadMove: 0.14, spreadMin: 0.0015, headMax: 0.6, steadyTime: 0.8, recoil: 0, speed: 0.86, knock: 0.35, len: 1.0, focusR: 30, sound: 'sniper', look: 'sniper', minLevel: 3, weight: 2 },
   schwer: { name: 'Schweres Repetiergewehr', cls: 'sniper', ammo: 'r', dmg: 220, mag: 3, cd: 1.4, reload: 3.0, range: 45, noise: 34, pierce: 4,
-    spreadMax: 0.11, spreadMove: 0.16, spreadMin: 0.001, headMax: 0.7, steadyTime: 1.0, recoil: 0, speed: 0.82, knock: 0.5, len: 1.35, focusR: 34, sound: 'sniper', look: 'sniper', minLevel: 6, weight: 1 }
+    spreadMax: 0.11, spreadMove: 0.16, spreadMin: 0.001, headMax: 0.7, steadyTime: 1.0, recoil: 0, speed: 0.82, knock: 0.5, len: 1.05, focusR: 34, sound: 'sniper', look: 'sniper', minLevel: 6, weight: 1 }
 };
 for (const id in WEAPONS) WEAPONS[id] = { id, ...WBASE, ...WEAPONS[id] };
 
