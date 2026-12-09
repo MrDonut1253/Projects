@@ -11,8 +11,10 @@ const ZT = {
   brute: { hp: 340, speed: 1.05, wander: 0.35, dmg: 26, r: 0.42, sight: 6.5, scale: 1.3 }
 };
 const P_SPEED = 2.7, P_R = 0.28, MAX_BANDAGES = 5, BANDAGE_HEAL = 35, SWAP_TIME = 0.45;
-// Nahkampf: Schlag mit der Waffe (Kolben) – kein Munitionsverbrauch, leise
-const MELEE = { range: 1.45, arc: 0.95, dmg: 22, push: 0.8, stagger: 0.4, cd: 0.75, swing: 0.28, noise: 3 };
+// Schubsen (immer verfügbar): wirft alle Zombies im Umkreis weg – auch hinter einem. Kaum Schaden, sie fallen hin.
+const SHOVE = { radius: 1.7, dmg: 4, throw: 2.2, bruteThrow: 0.7, downT: 1.25, cd: 1.3, anim: 0.3, noise: 3 };
+// Messer (muss gefunden werden): Stich nach vorne, viel Schaden, lautlos
+const KNIFE = { range: 1.35, arc: 0.7, dmg: 55, push: 0.2, cd: 0.5, anim: 0.25 };
 // Automatisch schießen, sobald der Laser einen sichtbaren Zombie trifft (nur beim Zielen per Touch)
 const AUTO_REACT = 0.1, AUTO_MIN_CD = 0.26;
 
@@ -28,8 +30,8 @@ function simStartLevel(levelNo, seed, carry) {
   const c = normCarry(carry);
   G.p = {
     x: L.start.x + 0.5, y: L.start.y + 0.5, vx: 0, vy: 0, ang: -Math.PI * 0.75, hp: c.hp, maxHp: 100,
-    slots: c.slots.map(w => w && { ...w }), cur: c.cur, ammo: { ...c.ammo }, bandages: c.bandages,
-    burstLeft: 0, switchT: 0, nearWeapon: null, meleeCd: 0, meleeT: 0, autoT: 0, autoCd: 0, reloadT: 0, fireCd: 0, bloom: 0, steady: 0, focus: 0, fireBuf: 0, fireAng: 0, aimHold: 0, hasKey: false,
+    slots: c.slots.map(w => w && { ...w }), cur: c.cur, ammo: { ...c.ammo }, bandages: c.bandages, knife: !!c.knife,
+    burstLeft: 0, switchT: 0, nearWeapon: null, shoveCd: 0, shoveT: 0, knifeCd: 0, knifeT: 0, autoT: 0, autoCd: 0, reloadT: 0, fireCd: 0, bloom: 0, steady: 0, focus: 0, fireBuf: 0, fireAng: 0, aimHold: 0, hasKey: false,
     hurtT: 0, shotT: 9, aiming: false, dead: false
   };
   G.zid = 1;
@@ -53,7 +55,7 @@ function normCarry(c) {
 }
 function simCarry() {
   const p = G.p;
-  return { hp: p.hp, bandages: p.bandages, slots: p.slots.map(w => w && { ...w }), cur: p.cur, ammo: { ...p.ammo } };
+  return { hp: p.hp, bandages: p.bandages, slots: p.slots.map(w => w && { ...w }), cur: p.cur, ammo: { ...p.ammo }, knife: p.knife };
 }
 const curSlot = () => G.p.slots[G.p.cur];
 const curW = () => WEAPONS[curSlot().id];
@@ -213,7 +215,7 @@ function alertZombie(z, time) {
   if (z.state === 'lying') { z.state = 'rise'; z.riseT = 0.9; G.ev.push({ t: 'rise', z }); }
   const was = z.alertT > 0;
   z.alertT = Math.max(z.alertT, time);
-  if (!was && z.state !== 'rise') { z.state = 'chase'; G.ev.push({ t: 'alert', z }); }
+  if (!was && z.state !== 'rise' && z.state !== 'down') { z.state = 'chase'; G.ev.push({ t: 'alert', z }); }
 }
 
 /* ---------- Schießen ---------- */
@@ -277,7 +279,7 @@ function shoot() {
       anyHit = true;
       const head = Math.random() < headChance;
       let dmg = W.dmg * rnd(0.88, 1.12) * (head ? 2.6 : 1) * Math.pow(0.75, i);
-      if (z.state === 'lying' || z.state === 'rise') dmg *= 1.3;
+      if (z.state === 'lying' || z.state === 'rise' || z.state === 'down') dmg *= 1.3;
       // Schrot verliert auf Distanz an Wucht
       if (W.pellets > 1) dmg *= clamp(1.25 - hits[i].d / W.range, 0.35, 1);
       damageZombie(z, dmg, dx, dy, head, W.knock);
@@ -306,24 +308,46 @@ function startReload() {
   p.reloadT = W.reload; p.burstLeft = 0;
   G.ev.push({ t: 'reload', w: W.id });
 }
-// Nahkampf: Schlag nach vorne, stößt Zombies zurück und lässt sie taumeln
-function melee() {
+// Schubsen: alle Zombies im Umkreis (auch hinter einem) werden weggeworfen und fallen hin
+function shove() {
   const p = G.p;
-  p.meleeCd = MELEE.cd; p.meleeT = MELEE.swing; p.reloadT = 0; p.burstLeft = 0;
+  p.shoveCd = SHOVE.cd; p.shoveT = SHOVE.anim; p.reloadT = 0; p.burstLeft = 0;
   let hits = 0;
+  for (const z of G.zs) {
+    if (z.dead || z.state === 'lying' || z.state === 'down') continue;
+    const dx = z.x - p.x, dy = z.y - p.y, d = Math.hypot(dx, dy);
+    if (d > SHOVE.radius + z.r || !los(p.x, p.y, z.x, z.y)) continue;
+    hits++;
+    const nx = d > 0.01 ? dx / d : Math.cos(p.ang), ny = d > 0.01 ? dy / d : Math.sin(p.ang), heavy = z.type === 'brute';
+    damageZombie(z, SHOVE.dmg, nx, ny, false, 0);
+    if (z.dead) continue;
+    const dist = heavy ? SHOVE.bruteThrow : SHOVE.throw;
+    moveEnt(z, nx * dist / 0.12, ny * dist / 0.12, 0.12, z.r);   // geworfen (Wände halten auf)
+    z.atkT = -0.8;
+    if (heavy) z.stagger = 0.5;
+    else { z.state = 'down'; z.downT = SHOVE.downT; z.ang = Math.atan2(-ny, -nx); z.lie = -1; }   // fällt rückwärts um
+  }
+  makeNoise(SHOVE.noise, 4);
+  G.ev.push({ t: 'shove', hits });
+}
+// Messerstich nach vorne
+function stab() {
+  const p = G.p;
+  p.knifeCd = KNIFE.cd; p.knifeT = KNIFE.anim; p.reloadT = 0; p.burstLeft = 0;
+  let best = null, bd = 9;
   for (const z of G.zs) {
     if (z.dead || z.state === 'lying') continue;
     const dx = z.x - p.x, dy = z.y - p.y, d = Math.hypot(dx, dy);
-    if (d > MELEE.range + z.r || Math.abs(angDiff(p.ang, Math.atan2(dy, dx))) > MELEE.arc || !los(p.x, p.y, z.x, z.y)) continue;
-    hits++;
-    const nx = dx / (d || 1), ny = dy / (d || 1), heavy = z.type === 'brute';
-    damageZombie(z, MELEE.dmg * rnd(0.9, 1.1), nx, ny, false, 0);
-    moveEnt(z, nx * MELEE.push * (heavy ? 0.35 : 1) / 0.1, ny * MELEE.push * (heavy ? 0.35 : 1) / 0.1, 0.1, z.r);
-    z.stagger = heavy ? 0.25 : MELEE.stagger;
-    z.atkT = -0.6;                                   // Angriff unterbrochen
+    if (d > KNIFE.range + z.r || Math.abs(angDiff(p.ang, Math.atan2(dy, dx))) > KNIFE.arc || !los(p.x, p.y, z.x, z.y)) continue;
+    if (d < bd) { bd = d; best = z; }
   }
-  makeNoise(MELEE.noise, 4);
-  G.ev.push({ t: 'melee', hits });
+  if (best) {
+    const dx = best.x - p.x, dy = best.y - p.y, d = Math.hypot(dx, dy) || 1;
+    // am Boden liegende Zombies sind ein leichtes Ziel
+    const dmg = KNIFE.dmg * rnd(0.9, 1.1) * (best.state === 'down' ? 2 : 1);
+    damageZombie(best, dmg, dx / d, dy / d, false, KNIFE.push);
+  }
+  G.ev.push({ t: 'stab', hit: !!best });
 }
 // zwischen Pistole und Langwaffe wechseln
 function swapWeapon() {
@@ -401,8 +425,9 @@ function updatePlayer(dt, inp) {
   const W = curW(), slot = curSlot();
   // Waffe wechseln / aufheben
   if (p.switchT > 0) p.switchT -= dt;
-  p.meleeCd -= dt; p.meleeT = Math.max(0, p.meleeT - dt); p.autoCd -= dt;
-  if (inp.melee && p.meleeCd <= 0 && p.switchT <= 0) melee();
+  p.shoveCd -= dt; p.shoveT = Math.max(0, p.shoveT - dt); p.knifeCd -= dt; p.knifeT = Math.max(0, p.knifeT - dt); p.autoCd -= dt;
+  if (inp.shove && p.shoveCd <= 0) shove();
+  if (inp.knife && p.knife && p.knifeCd <= 0 && p.shoveT <= 0) stab();
   if (inp.swap) swapWeapon();
   if (inp.pickup && p.nearWeapon && !p.nearWeapon.taken) takeWeapon(p.nearWeapon);
   // Nachladen
@@ -417,7 +442,7 @@ function updatePlayer(dt, inp) {
   if (inp.reload) startReload();
   // Schießen (erst wenn die Figur in Zielrichtung schaut, spätestens kurz bevor der Puffer abläuft).
   // Ein Abzug feuert W.burst Schüsse (Feuerstoß).
-  const ready = p.fireCd <= 0 && p.reloadT <= 0 && p.switchT <= 0 && p.meleeT <= 0;
+  const ready = p.fireCd <= 0 && p.reloadT <= 0 && p.switchT <= 0 && p.shoveT <= 0 && p.knifeT <= 0;
   // Automatik: trifft der Laser einen sichtbaren Zombie, wird nach kurzer Reaktionszeit geschossen
   let autoHit = false;
   if (inp.autoFire && inp.aim) {
@@ -468,6 +493,11 @@ function updateZombies(dt) {
     }
     if (z.state === 'lying') {
       if (d < 2.6 && !p.dead) alertZombie(z, 8);
+      continue;
+    }
+    if (z.state === 'down') {                       // umgeworfen: liegt kurz, steht dann wieder auf
+      z.downT -= dt;
+      if (z.downT <= 0) { z.state = 'rise'; z.riseT = 0.9; z.alertT = Math.max(z.alertT, 8); }
       continue;
     }
     if (z.state === 'rise') {
@@ -534,10 +564,10 @@ function updateZombies(dt) {
   const zs = G.zs;
   for (let i = 0; i < zs.length; i++) {
     const a = zs[i];
-    if (a.dead || a.state === 'lying') continue;
+    if (a.dead || a.state === 'lying' || a.state === 'down') continue;
     for (let j = i + 1; j < zs.length; j++) {
       const b = zs[j];
-      if (b.dead || b.state === 'lying') continue;
+      if (b.dead || b.state === 'lying' || b.state === 'down') continue;
       const dx = b.x - a.x, dy = b.y - a.y, rr = a.r + b.r;
       if (Math.abs(dx) > rr || Math.abs(dy) > rr) continue;
       const d = Math.hypot(dx, dy);
@@ -594,6 +624,10 @@ function updatePickups(dt) {
       p.ammo[k] += n; l.taken = true;
       G.ev.push({ t: 'pickup', kind: 'ammo', ammo: k, n, x: l.x, y: l.y });
       if (curSlot().mag === 0 && curW().ammo === k) startReload();
+    } else if (l.type === 'knife') {
+      if (p.knife) continue;
+      p.knife = true; l.taken = true;
+      G.ev.push({ t: 'pickup', kind: 'knife', n: 1, x: l.x, y: l.y });
     } else if (l.type === 'bandage') {
       if (p.bandages >= MAX_BANDAGES) continue;
       p.bandages++; l.taken = true;

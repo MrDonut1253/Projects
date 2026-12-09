@@ -73,7 +73,7 @@ function buildInput(edges) {
     if (gp) { const dx = gp.x - G.p.x, dy = gp.y - G.p.y, d = Math.hypot(dx, dy); if (d > 0.3) aim = [dx / d, dy / d]; }
     fire = IN.mouse.down || !!IN.keys[' '];
   }
-  return { mx: w[0], my: w[1], aim, aimSoft: soft, fire, reload: edges.reload, heal: edges.heal, swap: edges.swap, pickup: edges.pickup, melee: edges.melee, autoFire: !!st };
+  return { mx: w[0], my: w[1], aim, aimSoft: soft, fire, reload: edges.reload, heal: edges.heal, swap: edges.swap, pickup: edges.pickup, shove: edges.shove, knife: edges.knife, autoFire: !!st };
 }
 
 function handleEvent(e) {
@@ -84,7 +84,8 @@ function handleEvent(e) {
     case 'shot': if (e.first) sfx('shot_' + e.snd); break;
     case 'empty': sfx('empty'); uiBanner('Keine Munition!', '', 1.2); break;
     case 'reload': sfx('reload'); break;
-    case 'melee': sfx('melee'); if (e.hits) sfx('meleeHit'); break;
+    case 'shove': sfx('shove'); if (e.hits) sfx('shoveHit'); break;
+    case 'stab': sfx('stab'); if (e.hit) sfx('stabHit'); break;
     case 'swap': sfx('swap'); uiFloat(p.x, p.y, 2.2, WEAPONS[e.w].name, '#cfe3ff'); break;
     case 'noSwap': uiBanner('Keine zweite Waffe – such eine im Level', '', 1.6); break;
     case 'reloadDone': sfx('reloadDone'); break;
@@ -97,6 +98,7 @@ function handleEvent(e) {
     case 'pickup':
       if (e.kind === 'ammo') { sfx('ammo'); uiFloat(e.x, e.y, 0.8, `+${e.n} ${AMMO[e.ammo].short}`, '#ffc060'); }
       else if (e.kind === 'weapon') { sfx('swap'); uiBanner(`<b>${WEAPONS[e.w].name}</b><br><span>${WCLASS[WEAPONS[e.w].cls].name}</span>`, 'info', 1.8); }
+      else if (e.kind === 'knife') { sfx('knife'); uiBanner('<b>🔪 Messer gefunden</b><br><span>Stich nach vorne · lautlos · viel Schaden</span>', 'info', 2.4); }
       else if (e.kind === 'bandage') { sfx('pickup'); uiFloat(e.x, e.y, 0.8, '+1 Verband', '#ff8a8a'); }
       else { sfx('key'); }
       break;
@@ -184,7 +186,8 @@ function boot() {
   hold('bReload', () => IN.reload = true);
   hold('bHeal', () => IN.heal = true);
   hold('bSwap', () => IN.swap = true);
-  hold('bMelee', () => IN.melee = true);
+  hold('bMelee', () => IN.shove = true);
+  hold('bKnife', () => IN.knife = true);
   hold('bPick', () => IN.pickup = true);
   window.addEventListener('resize', r3Resize);
   window.addEventListener('orientationchange', () => setTimeout(r3Resize, 300));

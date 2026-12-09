@@ -468,6 +468,8 @@ function r3Init(canvas) {
   // Spieler
   R3.player = makeHuman({ skin: '#e0b48a', shirt: '#4c5a3e', pants: '#2b2f36', hair: '#3a2a1e', pack: '#5a4a32', gun: true, shadow: false, ghost: '#d8c9a0', self: true });
   scene.add(R3.player.root);
+  { const kg = new GB(); kg.box(0, -0.62, 0.0, 0.025, 0.22, 0.05, '#c9ced4').box(0, -0.49, 0.0, 0.04, 0.1, 0.05, '#2a1e14');
+    R3.player.knife = new THREE.Mesh(kg.build(), new THREE.MeshLambertMaterial({ vertexColors: true })); R3.player.knife.visible = false; R3.player.armL.add(R3.player.knife); }
   r3ApplyQuality();
   r3Resize();
 }
@@ -629,6 +631,11 @@ function makeLootObj(l) {
     const g2 = new GB(); g2.box(0, 0.06, 0, 0.32, 0.12, 0.24, '#eeeeee'); g2.box(0, 0.125, 0, 0.18, 0.01, 0.05, '#d02020').box(0, 0.125, 0, 0.05, 0.01, 0.16, '#d02020');
     o.add(new THREE.Mesh(g2.build(), new THREE.MeshLambertMaterial({ vertexColors: true })));
     o.add(glowAt('#ff6060', 0.9, 0.5, 0.2));
+  } else if (l.type === 'knife') {
+    const g2 = new GB(); g2.box(0.07, 0.02, 0, 0.24, 0.02, 0.05, '#c9ced4').box(-0.1, 0.025, 0, 0.11, 0.035, 0.045, '#2a1e14');
+    const km = new THREE.Mesh(g2.build(), new THREE.MeshLambertMaterial({ vertexColors: true, emissive: '#1a2430' }));
+    km.rotation.y = Math.random() * TAU; o.add(km);
+    o.add(glowAt('#cfe8ff', 1.1, 0.7, 0.12));
   } else if (l.type === 'weapon') {
     const gm = new THREE.Mesh(floorGunGeo(WEAPONS[l.weapon].look), new THREE.MeshLambertMaterial({ vertexColors: true, emissive: '#1a2430' }));
     gm.rotation.y = Math.random() * TAU; o.add(gm); o.userData.gun = gm;
@@ -682,7 +689,8 @@ function r3Event(e) {
       if (Math.random() < 0.6) addDecal(e.x + e.dx * 0.6, e.y + e.dy * 0.6, rnd(0.3, 0.6));
       break;
     case 'kill': addDecal(e.x + e.dx * 0.5, e.y + e.dy * 0.5, rnd(0.8, 1.3)); break;
-    case 'melee': if (e.hits) R3.shake = Math.max(R3.shake, 0.12); break;
+    case 'shove': if (e.hits) R3.shake = Math.max(R3.shake, 0.18); break;
+    case 'stab': if (e.hit) R3.shake = Math.max(R3.shake, 0.08); break;
     case 'hurt': R3.shake = Math.max(R3.shake, 0.25); burst(G.p.x, 1.2, G.p.y, 6, '#b01010', 2, 2); if (Math.random() < 0.5) addDecal(G.p.x, G.p.y, 0.35); break;
   }
 }
@@ -745,13 +753,21 @@ function r3Frame(dt, mode) {
   pm.body.rotation.x = p.dead ? Math.min(Math.PI / 2, (pm.deadT = (pm.deadT || 0) + dt * 4)) * -1 : (pm.deadT = 0);
   pm.body.position.y = p.dead ? 0.15 : 0;
   if (p.reloadT > 0) { pm.armL.rotation.x = -0.9; pm.armR.rotation.x = -0.8; }
-  // Nahkampf: Schlag von rechts nach links quer vor dem Körper
-  if (p.meleeT > 0) {
-    const f = 1 - p.meleeT / MELEE.swing, sw = Math.sin(f * Math.PI);
-    pm.armR.rotation.x = -1.2 - sw * 0.5; pm.armR.rotation.z = 0.6 - f * 1.6;
-    pm.armL.rotation.x = -1.0; pm.armL.rotation.z = 0.3;
-    pm.body.rotation.y = 0.5 - f * 1.0;
-  } else pm.body.rotation.y = 0;
+  // Schubsen: Arme ausbreiten und mit einer Drehung alles wegstoßen
+  pm.body.rotation.y = 0;
+  if (p.shoveT > 0) {
+    const f = 1 - p.shoveT / SHOVE.anim, sw = Math.sin(f * Math.PI);
+    pm.armL.rotation.x = -1.4; pm.armR.rotation.x = -1.4;
+    pm.armL.rotation.z = -0.4 - sw * 0.9; pm.armR.rotation.z = 0.4 + sw * 0.9;
+    pm.body.rotation.y = Math.sin(f * Math.PI * 2) * 0.5;
+  }
+  // Messerstich mit der linken Hand
+  if (p.knifeT > 0) {
+    const f = 1 - p.knifeT / KNIFE.anim, sw = Math.sin(f * Math.PI);
+    pm.armL.rotation.x = -1.2 - sw * 0.5; pm.armL.rotation.z = 0.5 - sw * 0.3;
+    pm.body.rotation.y = -0.35 * sw;
+  }
+  if (pm.knife) pm.knife.visible = !!p.knife && p.knifeT > 0;
 
   // Taschenlampe & Lichter
   const ca = Math.cos(p.ang), sa = Math.sin(p.ang);
@@ -794,9 +810,10 @@ function r3Frame(dt, mode) {
     m.root.rotation.y = Math.atan2(Math.cos(z.ang), Math.sin(z.ang));
     const gh = !z.dead && z.state !== 'lying';
     if (m.gh !== gh) { m.gh = gh; for (const g of m.ghosts) g.visible = gh; }
-    if (z.dead || z.state === 'lying' || z.state === 'rise') {
+    if (z.dead || z.state === 'lying' || z.state === 'rise' || z.state === 'down') {
       let f = 1;
       if (z.dead) f = Math.min(1, z.deadT / 0.4);
+      else if (z.state === 'down') f = Math.min(1, (SHOVE.downT - z.downT) / 0.2);
       else if (z.state === 'rise') f = Math.max(0, z.riseT / 0.9);
       const fall = f * f * (3 - 2 * f);
       m.body.rotation.x = fall * Math.PI / 2 * z.lie;

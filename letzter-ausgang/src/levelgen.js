@@ -395,6 +395,11 @@ function generateLevel(seed, levelNo) {
     const c2 = randomCellIn(rm);
     if (c2) { const pk = AMMO[w.ammo].pick; loot.push({ type: 'ammo', ammo: w.ammo, x: c2.x + 0.5, y: c2.y + 0.5, n: R.int(pk[0], pk[1]) }); used[c2.i] = 1; }
   }
+  if (R.chance(0.6)) {
+    const [rm] = R.weighted(lootRooms);
+    const c = randomCellIn(rm);
+    if (c) { loot.push({ type: 'knife', x: c.x + 0.5, y: c.y + 0.5, n: 1 }); used[c.i] = 1; }
+  }
   const bandages = R.int(1, 2) + (levelNo >= 3 ? 1 : 0) + (levelNo >= 6 ? 1 : 0);
   for (let k = 0; k < bandages; k++) {
     const [rm] = R.weighted(lootRooms);

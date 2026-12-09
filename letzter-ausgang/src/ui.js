@@ -36,6 +36,9 @@ function uiHud(dt) {
     e.innerHTML = `<b>${TOUCH_DEVICE ? '' : '[E] '}Aufheben: ${w.name}</b><small>${WCLASS[w.cls].name} · Schaden ${dmg} · Magazin ${w.mag} · ${AMMO[w.ammo].short}` +
       (swapOut ? `<br>legt ${WEAPONS[swapOut.id].name} ab` : '') + '</small>';
   });
+  uiSet('bKnife', 'knife', p.knife ? 1 : 0, (e, v) => e.classList.toggle('hidden', !v));
+  uiSet('bMelee', 'shoveCd', p.shoveCd > 0 ? 1 : 0, (e, v) => e.classList.toggle('cool', !!v));
+  uiSet('bKnife', 'knifeCd', p.knifeCd > 0 ? 1 : 0, (e, v) => e.classList.toggle('cool', !!v));
   uiSet('bandN', 'band', p.bandages, (e, v) => e.textContent = v);
   uiSet('bHeal', 'bandOff', p.bandages > 0 ? 0 : 1, (e, v) => e.classList.toggle('off', !!v));
   uiSet('keyIc', 'key', p.hasKey ? 1 : 0, (e, v) => e.classList.toggle('on', !!v));
