@@ -3,6 +3,16 @@
    ========================================================= */
 const SAVE_KEY = 'la-run', BEST_KEY = 'la-best';
 const M = { mode: 'menu', run: null, levelT: 0, deadT: 0 };
+// Einstellungen (bleiben gespeichert)
+const SET = { manual: true };
+try { const v = localStorage.getItem('la-manual'); if (v !== null) SET.manual = v === '1'; } catch (e) { }
+function manualLabel() { return 'Manuell schießen: ' + (SET.manual ? 'An' : 'Aus'); }
+function toggleManual() {
+  SET.manual = !SET.manual;
+  try { localStorage.setItem('la-manual', SET.manual ? '1' : '0'); } catch (e) { }
+  for (const id of ['bManual', 'bManual2']) $(id).textContent = manualLabel();
+  $('hintR').textContent = SET.manual ? 'rechts ziehen: zielen · loslassen: Schuss ▶' : 'rechts ziehen: zielen · schießt automatisch ▶';
+}
 
 function loadRun() { try { return JSON.parse(localStorage.getItem(SAVE_KEY)); } catch (e) { return null; } }
 function saveRun() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(M.run)); } catch (e) { } }
@@ -63,7 +73,7 @@ function buildInput(edges) {
   const st = inAimStick();
   let soft = !!st;
   if (st) aim = aimAssist(r3ScreenDir(st.x, st.y));
-  if (edges.fire) {
+  if (edges.fire && SET.manual) {
     // Schuss beim Loslassen: Zielrichtung dieses Moments halten, damit die Figur nicht wegdreht
     fire = true; soft = true;
     if (edges.fire === 'aim' && edges.lastAim) { const d = Math.hypot(edges.lastAim.x, edges.lastAim.y); aim = aimAssist(r3ScreenDir(edges.lastAim.x / d, edges.lastAim.y / d)); }
@@ -71,9 +81,9 @@ function buildInput(edges) {
   } else if (!st && IN.mouse.active) {
     const gp = r3MouseGround(IN.mouse.x, IN.mouse.y);
     if (gp) { const dx = gp.x - G.p.x, dy = gp.y - G.p.y, d = Math.hypot(dx, dy); if (d > 0.3) aim = [dx / d, dy / d]; }
-    fire = IN.mouse.down || !!IN.keys[' '];
+    fire = SET.manual && (IN.mouse.down || !!IN.keys[' ']);
   }
-  return { mx: w[0], my: w[1], aim, aimSoft: soft, fire, reload: edges.reload, heal: edges.heal, swap: edges.swap, pickup: edges.pickup, shove: edges.shove, knife: edges.knife, autoFire: !!st };
+  return { mx: w[0], my: w[1], aim, aimSoft: soft, fire, reload: edges.reload, heal: edges.heal, swap: edges.swap, pickup: edges.pickup, shove: edges.shove, knife: edges.knife, autoFire: !!st || (!SET.manual && !!aim) };
 }
 
 function handleEvent(e) {
@@ -169,6 +179,7 @@ function frame(now) {
 
 function boot() {
   const cv = $('c');
+  SET.manual = !SET.manual; toggleManual();   // Beschriftungen setzen
   r3Init(cv);
   inInit(cv);
   const tap = (id, fn) => $(id).addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); auInit(); sfx('click'); fn(); });
@@ -176,6 +187,8 @@ function boot() {
   tap('bContinue', () => { M.run = loadRun(); if (M.run) startLevel(); else newRun(); });
   tap('bQuality', () => { R3.quality = R3.quality === 'high' ? 'low' : 'high'; try { localStorage.setItem('la-quality', R3.quality); } catch (e) { } r3ApplyQuality(); $('bQuality').textContent = 'Grafik: ' + (R3.quality === 'high' ? 'Hoch' : 'Niedrig'); });
   tap('bResume', () => pause(false));
+  tap('bManual', toggleManual);
+  tap('bManual2', toggleManual);
   tap('bMenu', () => { saveRun(); menu(); });
   tap('bPause', () => pause(true));
   tap('bNext', startLevel);
