@@ -36,7 +36,14 @@
   #keyIc.on { opacity: 1; filter: none; transform: scale(1.15); }
   #topRight { position: absolute; top: calc(env(safe-area-inset-top) + 10px); right: calc(env(safe-area-inset-right) + 12px); display: flex; gap: 10px; align-items: flex-start; }
   .sbtn { width: 46px; height: 46px; border-radius: 13px; border: none; background: rgba(30,36,46,.7); color: #fff; font-size: 22px; display: flex; align-items: center; justify-content: center; }
-  #mini { width: 180px; height: 180px; }
+  #mini { width: 180px; height: 180px; pointer-events: auto; cursor: pointer; }
+  #bigMap { position: fixed; inset: 0; z-index: 9; background: #0b1420; }
+  #bigMap.hidden { display: none; }
+  #bigMapInfo { position: absolute; left: calc(env(safe-area-inset-left) + 18px); top: calc(env(safe-area-inset-top) + 16px); color: #cfe3ff; display: flex; flex-direction: column; gap: 6px; font-size: 15px; pointer-events: none; text-shadow: 0 1px 3px #000; }
+  #bigMapInfo b { font-size: 19px; color: #fff; }
+  #bigMapInfo i { display: inline-block; width: 11px; height: 11px; border-radius: 50%; margin: 0 6px 0 2px; vertical-align: -1px; }
+  #bigMapInfo .leg { display: grid; grid-template-columns: auto auto; gap: 3px 16px; font-size: 12px; opacity: .85; margin-top: 6px; }
+  #bigMapInfo small { opacity: .5; margin-top: 4px; }
   #rightBtns {
     position: absolute; right: calc(env(safe-area-inset-right) + 18px); top: 50%; transform: translateY(-30%);
     display: flex; flex-direction: column; gap: 14px; align-items: center;
@@ -62,6 +69,10 @@
     background: rgba(25, 60, 95, .88); border: 2px solid rgba(140, 200, 255, .6); color: #fff; border-radius: 16px;
     padding: 10px 22px; font: inherit; display: flex; flex-direction: column; gap: 3px; align-items: center; text-align: center;
   }
+  #bPick.door { background: rgba(60, 45, 25, .88); border-color: rgba(255, 200, 120, .55); }
+  #bPick.lockedNo { background: rgba(70, 25, 25, .85); border-color: rgba(255, 110, 100, .5); }
+  #dkeys { display: flex; gap: 4px; margin-left: 4px; }
+  #dkeys i { width: 9px; height: 20px; border-radius: 5px 5px 2px 2px; box-shadow: 0 0 6px currentColor; border: 1px solid rgba(255,255,255,.5); }
   #bPick b { font-size: 18px; } #bPick small { font-size: 12px; opacity: .85; }
   #ammo small { font-size: 15px; opacity: .7; }
   #bReload .lbl { font-size: 11px; opacity: .75; letter-spacing: .5px; margin-top: -2px; }
@@ -117,11 +128,12 @@
 <div class="stick" id="stickL"><i></i></div>
 <div class="stick" id="stickR"><i></i></div>
 
+<div id="bigMap" class="hidden"><canvas id="bigMapC"></canvas><div id="bigMapInfo"></div></div>
 <div id="hud" class="hidden">
   <div id="topLeft">
     <div id="lvl"></div>
     <div id="obj"></div>
-    <div id="hpRow"><span>❤</span><div id="hpbar"><div id="hpfill"></div></div><span id="hptxt">100</span><span id="keyIc">🔑</span></div>
+    <div id="hpRow"><span>❤</span><div id="hpbar"><div id="hpfill"></div></div><span id="hptxt">100</span><span id="keyIc">🔑</span><span id="dkeys"></span></div>
   </div>
   <div id="topRight">
     <canvas id="mini" width="360" height="360"></canvas>
@@ -141,7 +153,7 @@
   <div id="touchHint"><span>◀ links ziehen: laufen</span><span id="hintR">rechts ziehen: zielen · loslassen: Schuss ▶</span></div>
 </div>
 <div id="banner"></div>
-<div id="version">Version 30 · 09.12.2026 11:03</div>
+<div id="version">Version 31 · 09.12.2026 11:19</div>
 
 <div class="overlay" id="menuBox">
   <div class="logo">LETZTER AUSGANG<small>ENTKOMME, SOLANGE DU KANNST</small></div>
@@ -203,7 +215,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
 
 </script>
 <script>
-const GAME_VERSION = 30;
+const GAME_VERSION = 31;
 'use strict';
 /* ===== rng.js ===== */
 /* =========================================================
@@ -504,6 +516,7 @@ function generateLevel(seed, levelNo) {
   const find = i => { while (uf[i] !== i) { uf[i] = uf[uf[i]]; i = uf[i]; } return i; };
   const adj = rooms.map(() => []);
   const doors = [];
+  let edgeCount = 0;
   function placeDoor(e) {
     const c = e.cands.slice().sort((p, q) => p.o === 'v' ? p.y - q.y : p.x - q.x);
     let picks;
@@ -514,9 +527,10 @@ function generateLevel(seed, levelNo) {
       picks = [inner[k]];
       if (R.chance(th.wide) && inner.length > 2) picks.push(inner[k + 1 < inner.length ? k + 1 : k - 1]);
     }
+    const edge = edgeCount++, single = picks.length === 1 && !(isFlur(e.a) && isFlur(e.b));
     for (const d of picks) {
       grid[idx(d.x, d.y)] = C_FLOOR; room[idx(d.x, d.y)] = -2;
-      doors.push({ x: d.x, y: d.y, o: d.o, a: e.a, b: e.b });
+      doors.push({ x: d.x, y: d.y, o: d.o, a: e.a, b: e.b, edge, single, kind: 'none', color: null });
     }
     adj[e.a].push(e.b); adj[e.b].push(e.a);
   }
@@ -553,6 +567,12 @@ function generateLevel(seed, levelNo) {
   if (!keyCands.length) keyCands = rooms.filter(r => r !== exitRoom && r !== startRoom);
   const keyRoom = argmax(keyCands, r => Math.min(dS[r.id], dE[r.id]) * 10 + dS[r.id] + dE[r.id] + R.next() * 3);
 
+  /* ---------- 3b. Türarten: offen, normal, klemmend (eintreten), verschlossen (Schlüssel) ---------- */
+  for (const d of doors) {
+    if (!d.single) continue;
+    const r = R.next();
+    d.kind = r < 0.42 ? 'none' : r < 0.88 ? 'normal' : 'jammed';
+  }
   // Ausgangstür in der Außenwand (bevorzugt Nord/West – diese Wände zeigen zur Kamera)
   const exitOpts = [];
   if (touchN(exitRoom)) for (let x = exitRoom.x0 + 1; x < exitRoom.x1 - 1; x++) exitOpts.push({ x, y: 0, ix: x, iy: 1, side: 'n' });
@@ -709,11 +729,63 @@ function generateLevel(seed, levelNo) {
     return null;
   }
 
+  /* ---------- 6b. Verschlossene Türen (Schlüssel) – Feld für Feld geprüft ----------
+     Der Schlüssel liegt immer in einem Bereich, der ohne diese Tür erreichbar ist. Andere
+     verschlossene Türen gelten nur als passierbar, wenn ihr Schlüssel selbst erreichbar ist. */
+  const lockKeys = [];
+  {
+    const doorCell = new Map(doors.map(d => [idx(d.x, d.y), d]));
+    const reach = new Uint8Array(N), q = new Int32Array(N);
+    // erreichbare Felder, wenn 'blocked' zu bleibt; Schlüssel, die man erreicht, öffnen ihre Türen (bis nichts mehr dazukommt)
+    const reachWith = blocked => {
+      const have = new Set();
+      for (let round = 0; round < 6; round++) {
+        reach.fill(0); let h = 0, t = 0; reach[startIdx] = 1; q[t++] = startIdx;
+        while (h < t) {
+          const i = q[h++];
+          for (const j of [i - 1, i + 1, i - W, i + W]) {
+            if (reach[j] || grid[j] !== C_FLOOR || block[j] !== B_FREE) continue;
+            const d = doorCell.get(j);
+            if (d && (d === blocked || (d.kind === 'locked' && !have.has(d.color)))) continue;
+            reach[j] = 1; q[t++] = j;
+          }
+        }
+        let added = false;
+        for (const k of lockKeys) if (!have.has(k.color) && reach[k.cell]) { have.add(k.color); added = true; }
+        if (!added) break;
+      }
+      return reach;
+    };
+    const nLocks = levelNo === 1 ? (R.chance(0.5) ? 1 : 0) : levelNo < 4 ? 1 : 2;
+    const colors = ['rot', 'blau'];
+    for (let c = 0; c < nLocks; c++) {
+      const cands = R.shuffle(doors.filter(d => d.single && d.kind !== 'locked' && d.a !== startRoom.id && d.b !== startRoom.id));
+      for (const d of cands.slice(0, 30)) {
+        const r = reachWith(d);
+        let cuts = false;
+        for (let i = 0; i < N && !cuts; i++) if (grid[i] === C_FLOOR && block[i] === B_FREE && !r[i]) cuts = true;
+        if (!cuts && R.chance(0.7)) continue;                           // lohnt sich: dahinter liegt etwas
+        // Schlüsselplatz: erreichbar, nicht im Startraum, eher weit weg
+        let best = -1, bv = -1;
+        for (let i = 0; i < N; i++) {
+          if (!r[i] || room[i] < 0 || room[i] === startRoom.id || reserved[i] || doorCell.has(i)) continue;
+          const v = distS[i] + R.next() * 6;
+          if (v > bv) { bv = v; best = i; }
+        }
+        if (best < 0) continue;
+        d.kind = 'locked'; d.color = colors[c];
+        lockKeys.push({ color: colors[c], cell: best });
+        break;
+      }
+    }
+  }
+
   /* ---------- 7. Beute ---------- */
   const zCount = levelZombieCount(levelNo);
   const loot = [];
   loot.push({ type: 'key', x: key.x + 0.5, y: key.y + 0.5, n: 1 });
   used[idx(key.x, key.y)] = 1;
+  for (const lk of lockKeys) { loot.push({ type: 'dkey', color: lk.color, x: lk.cell % W + 0.5, y: Math.floor(lk.cell / W) + 0.5, n: 1 }); used[lk.cell] = 1; }
   const lootRooms = rooms.filter(r => r !== startRoom).map(r => [r, r.area * ROOM_KINDS[r.kind].loot]);
   // Munition: Menge in "Pistolenschuss-Äquivalenten", verteilt auf die drei Sorten
   const ammoTotal = Math.round(zCount * 2.7 + 14);
@@ -846,7 +918,7 @@ const AUTO_REACT = 0.1, AUTO_MIN_CD = 0.26;
 const G = {
   L: null, levelNo: 1, p: null, zs: [], loot: [], ev: [], t: 0, state: 'idle',
   flow: null, flowCell: -1, flowT: 0, q: null, seen: null, seenT: 0,
-  view: null, alarm: false, stats: null, zid: 1, trickleT: 0, lockedT: 0
+  view: null, doors: [], keys: {}, alarm: false, stats: null, zid: 1, trickleT: 0, lockedT: 0
 };
 
 function simStartLevel(levelNo, seed, carry) {
@@ -862,6 +934,15 @@ function simStartLevel(levelNo, seed, carry) {
   G.zid = 1;
   G.zs = L.zombies.map(s => makeZombie(s.type, s.x, s.y, s.lying ? 'lying' : 'idle'));
   G.loot = L.loot.map((l, i) => ({ ...l, id: i, taken: false, seen: false }));
+  // Türen: normal (öffnen/schließen), klemmend (eintreten), verschlossen (Schlüssel)
+  L.doorIdx = new Int16Array(L.W * L.H).fill(-1);
+  G.doors = L.doors.filter(d => d.kind !== 'none').map((d, i) => {
+    const D = { ...d, id: i, open: false, broken: false, hp: d.kind === 'jammed' ? 3 : 1, zhp: d.kind === 'jammed' ? 10 : 6, shake: 0, cx: d.x + 0.5, cy: d.y + 0.5 };
+    L.doorIdx[d.y * L.W + d.x] = i;
+    L.block[d.y * L.W + d.x] = B_TALL;
+    return D;
+  });
+  G.keys = {};
   G.flow = new Int16Array(L.W * L.H); G.q = new Int32Array(L.W * L.H); G.flowCell = -1;
   computeFlow();
   G.seen = new Uint8Array(L.W * L.H); G.seenT = 0;
@@ -911,7 +992,7 @@ function cellWall(cx, cy) {
   const L = G.L;
   if (cx < 0 || cy < 0 || cx >= L.W || cy >= L.H) return true;
   const i = cy * L.W + cx;
-  return L.grid[i] === C_WALL || (L.grid[i] === C_EXIT && L.block[i] !== B_FREE);
+  return L.grid[i] === C_WALL || (L.grid[i] === C_EXIT && L.block[i] !== B_FREE) || (L.doorIdx && L.doorIdx[i] >= 0 && L.block[i] !== B_FREE);
 }
 // Strahl gegen Rechteck (Slab-Test): Eintrittsabstand oder -1
 function rayRect(x0, y0, dx, dy, r) {
@@ -1001,13 +1082,16 @@ function computeFlow() {
   G.flowCell = pc;
   let h = 0, t = 0;
   f[pc] = 0; q[t++] = pc;
+  const di = L.doorIdx, ds = G.doors;
+  // passierbar: frei, oder geschlossene Tür, die nicht verschlossen ist (Zombies hämmern sie auf; zählt wie 4 Felder)
+  const pass = j => L.block[j] === B_FREE || (di[j] >= 0 && ds[di[j]].kind !== 'locked');
   while (h < t) {
-    const i = q[h++], d = f[i] + 1;
+    const i = q[h++], d = f[i] + (di[i] >= 0 && L.block[i] !== B_FREE ? 4 : 1);
     const a = i - 1, b = i + 1, c = i - W, e = i + W;
-    if (f[a] < 0 && L.block[a] === B_FREE) { f[a] = d; q[t++] = a; }
-    if (f[b] < 0 && L.block[b] === B_FREE) { f[b] = d; q[t++] = b; }
-    if (c >= 0 && f[c] < 0 && L.block[c] === B_FREE) { f[c] = d; q[t++] = c; }
-    if (e < f.length && f[e] < 0 && L.block[e] === B_FREE) { f[e] = d; q[t++] = e; }
+    if (f[a] < 0 && pass(a)) { f[a] = d; q[t++] = a; }
+    if (f[b] < 0 && pass(b)) { f[b] = d; q[t++] = b; }
+    if (c >= 0 && f[c] < 0 && pass(c)) { f[c] = d; q[t++] = c; }
+    if (e < f.length && f[e] < 0 && pass(e)) { f[e] = d; q[t++] = e; }
   }
 }
 function flowAt(x, y) { const L = G.L; return G.flow[Math.floor(y) * L.W + Math.floor(x)]; }
@@ -1055,7 +1139,14 @@ function planNav(z) {
     if (best === here) break;
     px += bx; py += by;
     NAV_PTS[n++] = px + 0.5; NAV_PTS[n++] = py + 0.5;
+    const dj = L.doorIdx[py * W + px];
+    if (dj >= 0 && L.block[py * W + px] !== B_FREE) {        // geschlossene Tür im Weg: hingehen und aufhämmern
+      z.bashDoor = G.doors[dj];
+      if (n <= 4 || walkable(z.x, z.y, NAV_PTS[n - 4], NAV_PTS[n - 3], z.r * 0.95)) { z.navX = px + 0.5; z.navY = py + 0.5; return true; }
+      n -= 2; break;
+    }
   }
+  z.bashDoor = null;
   for (let i = n - 2; i >= 0; i -= 2) {
     if (i === 0 || walkable(z.x, z.y, NAV_PTS[i], NAV_PTS[i + 1], z.r * 0.95)) { z.navX = NAV_PTS[i]; z.navY = NAV_PTS[i + 1]; return true; }
   }
@@ -1277,6 +1368,60 @@ function stab() {
   }
   G.ev.push({ t: 'stab', hit: !!best });
 }
+/* ---------- Türen ---------- */
+function setDoorOpen(d, open) {
+  const L = G.L;
+  d.open = open;
+  L.block[d.y * L.W + d.x] = open ? B_FREE : B_TALL;
+  computeFlow();
+  for (const z of G.zs) { if (z.bashDoor === d) z.bashDoor = null; z.navT = 0; }
+}
+function breakDoor(d) {
+  d.broken = true; setDoorOpen(d, true);
+  makeNoise(10, 8);
+  G.ev.push({ t: 'doorBreak', door: d, x: d.cx, y: d.cy });
+}
+// Text für den Aktionsknopf an einer Tür
+function doorActionLabel(d) {
+  if (d.kind === 'locked' && !d.open) return G.keys[d.color] ? `Aufschließen (${KEY_NAMES[d.color]} Schlüssel)` : `Verschlossen – ${KEY_NAMES[d.color]} Schlüssel nötig`;
+  if (d.kind === 'jammed' && !d.open) return `Eintreten (${d.hp}×)`;
+  return d.open ? 'Tür schließen' : 'Tür öffnen';
+}
+const KEY_NAMES = { rot: 'roter', blau: 'blauer', gelb: 'gelber' };
+function doorAction(d) {
+  const p = G.p;
+  if (d.kind === 'locked' && !d.open) {
+    if (G.keys[d.color]) { setDoorOpen(d, true); G.ev.push({ t: 'unlock', door: d }); }
+    else G.ev.push({ t: 'needKey', color: d.color });
+    return;
+  }
+  if (d.kind === 'jammed' && !d.open) {
+    if (p.kickCd > 0) return;
+    p.kickCd = 0.6; p.kickT = 0.35; d.hp--; d.shake = 0.35;
+    makeNoise(13, 9);
+    G.ev.push({ t: 'kick', door: d });
+    if (d.hp <= 0) breakDoor(d);
+    return;
+  }
+  if (!d.open) { setDoorOpen(d, true); makeNoise(3, 4); G.ev.push({ t: 'doorOpen', door: d }); return; }
+  if (d.broken) return;
+  // schließen nur, wenn niemand in der Tür steht
+  const blockedBy = [p, ...G.zs.filter(z => !z.dead)].some(e => Math.abs(e.x - d.cx) < 0.5 + 0.25 && Math.abs(e.y - d.cy) < 0.5 + 0.25);
+  if (blockedBy) { G.ev.push({ t: 'doorBlocked' }); return; }
+  setDoorOpen(d, false); G.ev.push({ t: 'doorClose', door: d });
+}
+// nächste Tür in Reichweite der Figur
+function nearestDoor() {
+  const p = G.p;
+  let best = null, bd = 1.35;
+  for (const d of G.doors) {
+    if (d.broken) continue;
+    const dist = Math.hypot(d.cx - p.x, d.cy - p.y);
+    if (dist < bd) { bd = dist; best = d; }
+  }
+  return best;
+}
+
 // zwischen Pistole und Langwaffe wechseln
 function swapWeapon() {
   const p = G.p, o = 1 - p.cur;
@@ -1357,7 +1502,14 @@ function updatePlayer(dt, inp) {
   if (inp.shove && p.shoveCd <= 0) shove();
   if (inp.knife && p.knife && p.knifeCd <= 0 && p.shoveT <= 0) stab();
   if (inp.swap) swapWeapon();
-  if (inp.pickup && p.nearWeapon && !p.nearWeapon.taken) takeWeapon(p.nearWeapon);
+  p.kickCd = (p.kickCd || 0) - dt; p.kickT = Math.max(0, (p.kickT || 0) - dt);
+  p.nearDoor = nearestDoor();
+  if (inp.pickup) {
+    const dw = p.nearWeapon ? Math.hypot(p.nearWeapon.x - p.x, p.nearWeapon.y - p.y) : 9;
+    const dd = p.nearDoor ? Math.hypot(p.nearDoor.cx - p.x, p.nearDoor.cy - p.y) : 9;
+    if (p.nearWeapon && !p.nearWeapon.taken && dw <= dd) takeWeapon(p.nearWeapon);
+    else if (p.nearDoor) doorAction(p.nearDoor);
+  }
   // Nachladen
   if (p.reloadT > 0) {
     p.reloadT -= dt;
@@ -1370,7 +1522,7 @@ function updatePlayer(dt, inp) {
   if (inp.reload) startReload();
   // Schießen (erst wenn die Figur in Zielrichtung schaut, spätestens kurz bevor der Puffer abläuft).
   // Ein Abzug feuert W.burst Schüsse (Feuerstoß).
-  const ready = p.fireCd <= 0 && p.reloadT <= 0 && p.switchT <= 0 && p.shoveT <= 0 && p.knifeT <= 0;
+  const ready = p.fireCd <= 0 && p.reloadT <= 0 && p.switchT <= 0 && p.shoveT <= 0 && p.knifeT <= 0 && !(p.kickT > 0);
   // Automatik: trifft der Laser einen sichtbaren Zombie, wird nach kurzer Reaktionszeit geschossen
   let autoHit = false;
   if (inp.autoFire && inp.aim) {
@@ -1460,6 +1612,21 @@ function updateZombies(dt) {
           const tx = z.navX - z.x, ty = z.navY - z.y, td = Math.hypot(tx, ty) || 1;
           CHASE_DIR[0] = tx / td; CHASE_DIR[1] = ty / td; dir = CHASE_DIR;
         }
+      }
+      // vor einer geschlossenen Tür: dagegen hämmern, bis sie aufbricht
+      const bd = z.bashDoor;
+      if (bd && !bd.open && Math.hypot(bd.cx - z.x, bd.cy - z.y) < 0.95 + z.r) {
+        z.vx *= 0.5; z.vy *= 0.5; z.spd = 0; z.stuckT = 0; z.lastX = z.x; z.lastY = z.y;
+        z.ang += angDiff(z.ang, Math.atan2(bd.cy - z.y, bd.cx - z.x)) * Math.min(1, dt * 6);
+        z.bashT = (z.bashT || 0) + dt;
+        if (z.atkT === 0) z.atkT = 0.01;                        // Ausholen zeigen
+        if (z.bashT > 1.1) {
+          z.bashT = 0; z.atkT = -0.75;
+          bd.zhp -= z.type === 'brute' || z.type === 'boss' ? 3 : 1; bd.shake = 0.3;
+          G.ev.push({ t: 'thump', door: bd, x: bd.cx, y: bd.cy });
+          if (bd.zhp <= 0) breakDoor(bd);
+        }
+        continue;
       }
       // Feststecken: kaum Bewegung trotz Verfolgung → neu planen und seitlich ausweichen
       z.stuckT += dt;
@@ -1569,6 +1736,9 @@ function updatePickups(dt) {
       p.ammo[k] += n; l.taken = true;
       G.ev.push({ t: 'pickup', kind: 'ammo', ammo: k, n, x: l.x, y: l.y });
       if (curSlot().mag === 0 && curW().ammo === k) startReload();
+    } else if (l.type === 'dkey') {
+      G.keys[l.color] = true; l.taken = true;
+      G.ev.push({ t: 'pickup', kind: 'dkey', color: l.color, n: 1, x: l.x, y: l.y });
     } else if (l.type === 'knife') {
       if (p.knife) continue;
       p.knife = true; l.taken = true;
@@ -1778,6 +1948,13 @@ function sfx(name, vol = 1) {
     case 'locked': _tone(t, 0.12, 0.2, 'square', 220, 220); _tone(t + 0.16, 0.18, 0.2, 'square', 165, 165); break;
     case 'win': [392, 523, 659, 784, 1047].forEach((f, i) => _tone(t + i * 0.11, 0.3, 0.16, 'triangle', f, f)); break;
     case 'dead': _tone(t, 1.4, 0.3, 'sawtooth', 220, 40); _noise(t, 1.2, 0.2, 'lowpass', 800, 60); break;
+    case 'doorOpen': _tone(t, 0.35, 0.05, 'sawtooth', rnd(180, 230), rnd(260, 320)); _noise(t, 0.3, 0.08, 'bandpass', 900, 1400, 6); break;     // Knarzen
+    case 'doorClose': _noise(t, 0.12, 0.45, 'lowpass', 700, 120, 1.2); _tone(t, 0.1, 0.18, 'sine', 120, 60); _noise(t + 0.08, 0.04, 0.15, 'highpass', 3000, 3000, 2); break;
+    case 'kick': _noise(t, 0.16, 0.8, 'lowpass', 900, 90, 1.4); _tone(t, 0.16, 0.4, 'sine', 95, 45); _noise(t + 0.02, 0.2, 0.2, 'bandpass', 1500, 700, 3); break;
+    case 'thump': _noise(t, 0.14, 0.6 * vol, 'lowpass', 600, 80, 1.3); _tone(t, 0.14, 0.3 * vol, 'sine', 80, 40); break;
+    case 'doorBreak': _noise(t, 0.5, 0.9 * vol, 'lowpass', 2400, 150, 0.8); _tone(t, 0.3, 0.4 * vol, 'sine', 70, 30); for (let i = 0; i < 5; i++) _noise(t + 0.05 + i * rnd(0.04, 0.09), 0.06, 0.25 * vol, 'bandpass', rnd(1200, 2600), 900, 4); break;
+    case 'unlock': _tone(t, 0.04, 0.2, 'square', 1500, 1300); _tone(t + 0.12, 0.05, 0.22, 'square', 900, 700); _noise(t + 0.12, 0.08, 0.2, 'bandpass', 2000, 1500, 3); break;
+    case 'dkey': [880, 1175, 1568].forEach((f, i) => _tone(t + i * 0.07, 0.16, 0.14, 'triangle', f, f)); _noise(t, 0.2, 0.1, 'highpass', 5000, 7000, 2); break;
     case 'click': _tone(t, 0.03, 0.12, 'square', 1200, 1000); break;
   }
 }
@@ -2435,6 +2612,7 @@ function r3BuildLevel(L) {
   R3.exitObj = { g: eg, door, bar, sign, open: 0 };
 
   for (const l of G.loot) makeLootObj(l);
+  buildDoors();
   // Kamera sofort auf den Spieler
   R3.cam.x = G.p.x; R3.cam.z = G.p.y; R3.cam.lx = 0; R3.cam.lz = 0;
   r3Precompile();
@@ -2451,6 +2629,12 @@ function makeLootObj(l) {
     const g2 = new GB(); g2.box(0, 0.06, 0, 0.32, 0.12, 0.24, '#eeeeee'); g2.box(0, 0.125, 0, 0.18, 0.01, 0.05, '#d02020').box(0, 0.125, 0, 0.05, 0.01, 0.16, '#d02020');
     o.add(new THREE.Mesh(g2.build(), new THREE.MeshLambertMaterial({ vertexColors: true })));
     o.add(glowAt('#ff6060', 0.9, 0.5, 0.2));
+  } else if (l.type === 'dkey') {
+    const kc = KEY_COL[l.color], g2 = new GB();
+    g2.cyl(0, 0.02, -0.08, 0.06, 0.025, kc, 10).box(0, 0.02, 0.04, 0.03, 0.02, 0.18, kc).box(0.03, 0.02, 0.11, 0.05, 0.02, 0.03, kc).box(0.03, 0.02, 0.07, 0.04, 0.02, 0.025, kc);
+    const km = new THREE.Mesh(g2.build(), new THREE.MeshLambertMaterial({ vertexColors: true, emissive: shade(kc, 0.25) }));
+    km.position.y = 0.3; o.add(km); o.userData.dkey = km;
+    o.add(glowAt(kc, 1.3, 0.85, 0.3));
   } else if (l.type === 'knife') {
     const g2 = new GB(); g2.box(0.07, 0.02, 0, 0.24, 0.02, 0.05, '#c9ced4').box(-0.1, 0.025, 0, 0.11, 0.035, 0.045, '#2a1e14');
     const km = new THREE.Mesh(g2.build(), new THREE.MeshLambertMaterial({ vertexColors: true, emissive: '#1a2430' }));
@@ -2526,6 +2710,76 @@ function r3Precompile() {
   for (const o of hidden) o.visible = false;
 }
 
+/* ---------- Türen (beweglich) ----------
+   Drehpunkt an der Zarge; zu = quer in der Öffnung, offen = 90° in den Raum geschwenkt.
+   Normal: Holz. Klemmend: vernagelte Bretter. Verschlossen: Stahl mit farbigem Schloss. */
+const KEY_COL = { rot: '#e0302a', blau: '#2f7bff', gelb: '#ffcc22' };
+function doorGeo(kind, color, theme) {
+  const key = 'door-' + kind + (color || '') + theme;
+  return GEO[key] || (GEO[key] = (() => {
+    const g = new GB(), wood = DOOR_COL[theme] || '#6b5038';
+    // Türblatt: entlang lokal +x (0..0.9), Dicke in z, Höhe y
+    if (kind === 'locked') {
+      g.box(0.46, 1.03, 0, 0.9, 2.04, 0.07, '#5a6168');
+      for (const sz of [-1, 1]) {
+        g.box(0.46, 1.65, sz * 0.04, 0.8, 0.5, 0.01, '#4a5056').box(0.46, 0.55, sz * 0.04, 0.8, 0.6, 0.01, '#4a5056');
+        g.box(0.46, 1.05, sz * 0.045, 0.86, 0.08, 0.012, KEY_COL[color]);            // farbiges Band
+        g.box(0.78, 1.0, sz * 0.05, 0.1, 0.16, 0.02, '#2a2d31');                      // Schloss
+      }
+    } else {
+      g.box(0.46, 1.03, 0, 0.9, 2.04, 0.06, wood);
+      for (const sz of [-1, 1]) {
+        g.box(0.46, 1.5, sz * 0.033, 0.7, 0.7, 0.008, shade(wood, 0.85)).box(0.46, 0.55, sz * 0.033, 0.7, 0.75, 0.008, shade(wood, 0.85));
+        g.box(0.8, 1.0, sz * 0.05, 0.12, 0.04, 0.04, '#c9c2a6');                    // Klinke
+        if (kind === 'jammed') {                                                       // vernagelte Bretter
+          g.box(0.46, 1.35, sz * 0.05, 1.0, 0.13, 0.03, '#6a5232', 0.45).box(0.46, 0.75, sz * 0.05, 1.0, 0.13, 0.03, '#5e472b', -0.4);
+          g.box(0.46, 1.05, sz * 0.05, 0.98, 0.12, 0.03, '#735a38');
+        }
+      }
+    }
+    const geo = g.build();
+    const n = geo.attributes.position.count;
+    geo.setAttribute('emis', new THREE.BufferAttribute(new Float32Array(n * 3), 3));
+    geo.setAttribute('fl', new THREE.BufferAttribute(new Float32Array(n), 1));
+    return geo;
+  })());
+}
+function buildDoors() {
+  R3.doorObjs = [];
+  const mat = R3.doorMat || (R3.doorMat = bakedMat('props'));
+  for (const d of G.doors) {
+    const piv = new THREE.Group(), leaf = new THREE.Mesh(doorGeo(d.kind, d.color, G.L.themeId), mat);
+    leaf.castShadow = true; leaf.receiveShadow = true;
+    if (d.o === 'v') { piv.position.set(d.x + 0.5, 0, d.y + 0.04); leaf.rotation.y = -Math.PI / 2; }     // Blatt entlang +z
+    else { piv.position.set(d.x + 0.04, 0, d.y + 0.5); }                                                  // Blatt entlang +x
+    piv.add(leaf);
+    let lamp = null;
+    if (d.kind === 'locked') {                       // kleine leuchtende Schloss-Lampe
+      lamp = glowSprite(KEY_COL[d.color], 0.55, 0.9);
+      lamp.position.set(d.o === 'v' ? 0 : 0.78, 1.25, d.o === 'v' ? 0.78 : 0);
+      piv.add(lamp);
+    }
+    R3.levelGroup.add(piv);
+    R3.doorObjs.push({ d, piv, leaf, lamp, ang: 0, gone: false });
+  }
+}
+function updateDoors(dt, t) {
+  for (const o of R3.doorObjs) {
+    const d = o.d;
+    // offen: in Richtung Raum b schwenken (Schwenkrichtung abhängig von der Ausrichtung)
+    const target = d.open ? (d.o === 'v' ? -Math.PI / 2 : Math.PI / 2) * -1 : 0;
+    o.ang += (target - o.ang) * Math.min(1, dt * (d.broken ? 14 : 7));
+    d.shake = Math.max(0, (d.shake || 0) - dt);
+    o.piv.rotation.y = o.ang + (d.shake > 0 ? Math.sin(t * 70) * 0.04 * d.shake / 0.3 : 0);
+    if (d.broken && !o.gone) {                      // aufgebrochen: Blatt fliegt weg, Splitter
+      o.gone = true; o.piv.visible = false;
+      burst(d.cx, 1.0, d.cy, 18, '#6a5232', 3.5, 3);
+      burst(d.cx, 0.5, d.cy, 8, '#3a2e22', 2.5, 2);
+    }
+    if (o.lamp) o.lamp.visible = !d.open && simCanSee(d.cx, d.cy);
+  }
+}
+
 /* ---------- Effekte aus Spielereignissen ---------- */
 function addDecal(x, y, s) {
   const i = R3.decalN % 260; R3.decalN++;
@@ -2566,6 +2820,8 @@ function r3Event(e) {
     case 'kill': addDecal(e.x + e.dx * 0.5, e.y + e.dy * 0.5, rnd(0.8, 1.3)); break;
     case 'shove': if (e.hits) R3.shake = Math.max(R3.shake, 0.18); break;
     case 'stab': if (e.hit) R3.shake = Math.max(R3.shake, 0.08); break;
+    case 'kick': R3.shake = Math.max(R3.shake, 0.14); burst(e.door.cx, 0.9, e.door.cy, 5, '#6a5232', 2, 1.5); break;
+    case 'doorBreak': if (Math.hypot(e.x - G.p.x, e.y - G.p.y) < 6) R3.shake = Math.max(R3.shake, 0.2); break;
     case 'hurt': R3.shake = Math.max(R3.shake, 0.25); burst(G.p.x, 1.2, G.p.y, 6, '#b01010', 2, 2); if (Math.random() < 0.5) addDecal(G.p.x, G.p.y, 0.35); break;
   }
 }
@@ -2627,6 +2883,7 @@ function r3Frame(dt, mode) {
   R3.flashT -= dt;
   R3.flashSprite.material.opacity = R3.flashT > 0 ? 0.9 : 0;
 
+  updateDoors(dt, t);
   // Ausgang
   const eo = R3.exitObj;
   eo.open += ((p.hasKey ? 1 : 0) - eo.open) * Math.min(1, dt * 3);
@@ -2638,7 +2895,19 @@ function r3Frame(dt, mode) {
   for (const l of G.loot) {
     let o = R3.lootObj.get(l.id);
     if (!o) { if (l.taken) continue; o = makeLootObj(l); }
-    o.visible = !l.taken && simCanSee(l.x, l.y);
+    // weich ein- und ausblenden statt hartem Aufploppen: Leuchten blendet, Gegenstand erscheint bei halber Sicht
+    const want = !l.taken && simCanSee(l.x, l.y) ? 1 : 0;
+    const ud = o.userData;
+    ud.fade = (ud.fade || 0) + (want - (ud.fade || 0)) * Math.min(1, dt * (want ? 4 : 6));
+    if (l.taken) ud.fade = 0;
+    o.visible = ud.fade > 0.02;
+    if (o.visible) {
+      if (!ud.sprites) { ud.sprites = []; ud.meshes = []; o.traverse(c => { if (c.isSprite) ud.sprites.push([c, c.material.opacity]); else if (c.isMesh) ud.meshes.push(c); }); }
+      for (const sp of ud.sprites) sp[0].material.opacity = sp[1] * ud.fade * ud.fade;
+      const mv = ud.fade > 0.35;
+      for (const me of ud.meshes) me.visible = mv;
+    }
+    if (o.userData.dkey) { o.userData.dkey.rotation.y = t * 2.2; o.userData.dkey.position.y = 0.3 + Math.sin(t * 3) * 0.06; }
     if (o.userData.gun) o.userData.gun.position.y = (G.p.nearWeapon === l ? 0.05 + Math.sin(t * 5) * 0.03 : 0);
     if (o.userData.card) { o.userData.card.rotation.y = t * 2; o.userData.stripe.rotation.y = t * 2; o.userData.card.position.y = o.userData.stripe.position.y = 0.5 + Math.sin(t * 3) * 0.08; }
   }
@@ -3012,7 +3281,7 @@ function buildWalls(L, wg, PR, roomAt) {
     }
     // offenes Türblatt an der Wand (nur bei einfachen Türen)
     const wide = doorAt.has((y - 1) * W + x) || doorAt.has((y + 1) * W + x) || doorAt.has(y * W + x - 1) || doorAt.has(y * W + x + 1);
-    if (wide || !PR.chance(0.7)) continue;
+    if (wide || d.kind !== 'none' || !PR.chance(0.5)) continue;   // echte Türen werden beweglich gebaut (render.js)
     const side = PR.chance(0.5) ? 1 : -1, c = shade(dcol, 0.95 + PR.next() * 0.1);
     if (d.o === 'v') {
       const px = side > 0 ? x + 1 + 0.03 : x - 0.03;
@@ -3640,15 +3909,28 @@ function uiHud(dt) {
   // zweite Waffe zum Wechseln
   const other = p.slots[1 - p.cur];
   uiSet('bSwap', 'swap', other ? WEAPONS[other.id].name : '', (e, v) => { e.classList.toggle('hidden', !v); e.querySelector('span').textContent = v; });
-  // Waffe auf dem Boden: Aufheben-Knopf mit Vergleich
-  const nw = p.nearWeapon;
-  uiSet('bPick', 'pick', nw ? nw.weapon + nw.id : '', (e, v) => {
+  // Kontextknopf: Waffe aufheben oder Tür benutzen (das Nähere gewinnt, wie in der Simulation)
+  const nw = p.nearWeapon && !p.nearWeapon.taken ? p.nearWeapon : null, nd = p.nearDoor;
+  const dw = nw ? Math.hypot(nw.x - p.x, nw.y - p.y) : 9, dd = nd ? Math.hypot(nd.cx - p.x, nd.cy - p.y) : 9;
+  const useW = nw && dw <= dd;
+  const ctx = useW ? 'w' + nw.weapon + nw.id : nd ? 'd' + nd.id + doorActionLabel(nd) : '';
+  uiSet('bPick', 'pick', ctx, (e, v) => {
     e.classList.toggle('hidden', !v);
-    if (!nw) return;
-    const w = WEAPONS[nw.weapon], dmg = w.pellets > 1 ? `${w.pellets}×${w.dmg}` : w.dmg;
-    const swapOut = p.slots[WCLASS[w.cls].slot];
-    e.innerHTML = `<b>${TOUCH_DEVICE ? '' : '[E] '}Aufheben: ${w.name}</b><small>${WCLASS[w.cls].name} · Schaden ${dmg} · Magazin ${w.mag} · ${AMMO[w.ammo].short}` +
-      (swapOut ? `<br>legt ${WEAPONS[swapOut.id].name} ab` : '') + '</small>';
+    e.classList.remove('door', 'lockedNo');
+    if (!v) return;
+    const kb = TOUCH_DEVICE ? '' : '[E] ';
+    if (useW) {
+      const w = WEAPONS[nw.weapon], dmg = w.pellets > 1 ? `${w.pellets}×${w.dmg}` : w.dmg;
+      const swapOut = p.slots[WCLASS[w.cls].slot];
+      e.innerHTML = `<b>${kb}Aufheben: ${w.name}</b><small>${WCLASS[w.cls].name} · Schaden ${dmg} · Magazin ${w.mag} · ${AMMO[w.ammo].short}` +
+        (swapOut ? `<br>legt ${WEAPONS[swapOut.id].name} ab` : '') + '</small>';
+    } else {
+      const ic = nd.kind === 'locked' && !nd.open ? (G.keys[nd.color] ? '🗝' : '🔒') : nd.kind === 'jammed' && !nd.open ? '🦶' : '🚪';
+      const sub = nd.kind === 'jammed' && !nd.open ? 'klemmt – laut, lockt Zombies an' : nd.kind === 'locked' && !nd.open && !G.keys[nd.color] ? 'Schlüssel irgendwo im Level' : '';
+      e.innerHTML = `<b>${kb}${ic} ${doorActionLabel(nd)}</b>` + (sub ? `<small>${sub}</small>` : '');
+      e.classList.add('door');
+      if (nd.kind === 'locked' && !nd.open && !G.keys[nd.color]) e.classList.add('lockedNo');
+    }
   });
   uiSet('bKnife', 'knife', p.knife ? 1 : 0, (e, v) => e.classList.toggle('hidden', !v));
   uiSet('bMelee', 'shoveCd', p.shoveCd > 0 ? 1 : 0, (e, v) => e.classList.toggle('cool', !!v));
@@ -3656,6 +3938,9 @@ function uiHud(dt) {
   uiSet('bandN', 'band', p.bandages, (e, v) => e.textContent = v);
   uiSet('bHeal', 'bandOff', p.bandages > 0 ? 0 : 1, (e, v) => e.classList.toggle('off', !!v));
   uiSet('keyIc', 'key', p.hasKey ? 1 : 0, (e, v) => e.classList.toggle('on', !!v));
+  uiSet('dkeys', 'dkeys', Object.keys(G.keys).sort().join(','), (e, v) => {
+    e.innerHTML = v ? v.split(',').map(c => `<i style="background:${KEY_COL[c]}"></i>`).join('') : '';
+  });
   // Schaden: roter Rand, bei wenig Leben pulsierend
   UI.hurt = Math.max(0, UI.hurt - dt * 2.2);
   const low = p.hp < 30 && !p.dead ? 0.25 + 0.15 * Math.sin(performance.now() / 180) : 0;
@@ -3760,18 +4045,7 @@ function uiMinimap(dt) {
   x.globalAlpha = 0.75; x.drawImage(M.floorC, 0, 0, L.W, L.H);
   x.globalAlpha = 0.95; x.drawImage(M.wallC, 0, 0, L.W, L.H);
   x.globalAlpha = 1;
-  // Ausgang
-  const ex = L.exit, exSeen = G.seen[ex.iy * L.W + ex.ix];
-  if (p.hasKey || exSeen) {
-    x.fillStyle = p.hasKey ? '#36ef78' : '#e04a3a';
-    x.beginPath(); x.arc(ex.x + 0.5, ex.y + 0.5, 0.8, 0, TAU); x.fill();
-  }
-  // Fundstücke
-  for (const l of G.loot) {
-    if (l.taken || !l.seen || Math.abs(l.x - p.x) > 16 || Math.abs(l.y - p.y) > 16) continue;
-    x.fillStyle = { key: '#ffd21a', weapon: '#8fd0ff', knife: '#cfe8ff', ammo: '#e0a040', bandage: '#ff6a6a' }[l.type];
-    x.beginPath(); x.arc(l.x, l.y, l.type === 'key' ? 0.75 : 0.35, 0, TAU); x.fill();
-  }
+  uiMapMarks(x, 16);
   // Spieler mit Sichtkegel
   x.translate(p.x, p.y); x.rotate(p.ang);
   x.fillStyle = 'rgba(255,240,200,0.22)'; x.beginPath(); x.moveTo(0, 0); x.arc(0, 0, 8, -viewHalf(), viewHalf()); x.closePath(); x.fill();
@@ -3782,6 +4056,92 @@ function uiMinimap(dt) {
   x.globalCompositeOperation = 'destination-out';
   x.drawImage(M.fade, 0, 0);
   x.globalCompositeOperation = 'source-over';
+}
+
+// Türen, Ausgang, Fundstücke in Weltkoordinaten (Transform ist bereits gesetzt)
+const DOOR_MAPCOL = { normal: '#9fb0c4', jammed: '#c98a45' };
+function uiMapMarks(x, range, big = false) {
+  const L = G.L, p = G.p, seenAt = (cx, cy) => G.seen[(cy | 0) * L.W + (cx | 0)];
+  const near = (ax, ay) => big || (Math.abs(ax - p.x) < range && Math.abs(ay - p.y) < range);
+  // Türen
+  x.lineCap = 'butt';
+  for (const d of G.doors) {
+    if (d.broken || !near(d.cx, d.cy) || !seenAt(d.cx, d.cy)) continue;
+    const col = d.kind === 'locked' ? KEY_COL[d.color] : DOOR_MAPCOL[d.kind];
+    x.strokeStyle = col; x.globalAlpha = d.open ? 0.45 : 1; x.lineWidth = d.open ? 0.14 : 0.32;
+    x.beginPath();
+    if (d.open) {                                           // offen: Blatt aufgeschwenkt
+      if (d.o === 'v') { x.moveTo(d.x + 0.5, d.y + 0.04); x.lineTo(d.x + 1.4, d.y + 0.04); }
+      else { x.moveTo(d.x + 0.04, d.y + 0.5); x.lineTo(d.x + 0.04, d.y + 1.4); }
+    } else if (d.o === 'v') { x.moveTo(d.x + 0.5, d.y); x.lineTo(d.x + 0.5, d.y + 1); }
+    else { x.moveTo(d.x, d.y + 0.5); x.lineTo(d.x + 1, d.y + 0.5); }
+    x.stroke();
+    if (d.kind === 'locked' && !d.open) { x.fillStyle = col; x.beginPath(); x.arc(d.cx, d.cy, big ? 0.45 : 0.32, 0, TAU); x.fill(); }
+  }
+  x.globalAlpha = 1;
+  // Ausgang
+  const ex = L.exit, exSeen = G.seen[ex.iy * L.W + ex.ix];
+  if (p.hasKey || exSeen) {
+    const er = big ? 1.0 : 0.75;                            // Ausgang als Quadrat (nicht mit Schlüsseln verwechseln)
+    x.fillStyle = p.hasKey ? '#36ef78' : '#8a3a3a'; x.fillRect(ex.x + 0.5 - er, ex.y + 0.5 - er, er * 2, er * 2);
+    x.strokeStyle = '#fff'; x.lineWidth = 0.12; x.strokeRect(ex.x + 0.5 - er, ex.y + 0.5 - er, er * 2, er * 2);
+  }
+  // Fundstücke
+  for (const l of G.loot) {
+    if (l.taken || !l.seen || !near(l.x, l.y)) continue;
+    x.fillStyle = l.type === 'dkey' ? KEY_COL[l.color] : { key: '#ffd21a', weapon: '#8fd0ff', knife: '#cfe8ff', ammo: '#e0a040', bandage: '#ff6a6a' }[l.type];
+    const r = (l.type === 'key' || l.type === 'dkey' ? 0.75 : 0.35) * (big ? 1.25 : 1);
+    x.beginPath(); x.arc(l.x, l.y, r, 0, TAU); x.fill();
+    if (l.type === 'dkey') { x.strokeStyle = '#fff'; x.lineWidth = 0.12; x.stroke(); }
+  }
+}
+
+/* ---------- Vollbild-Karte (Minikarte antippen) ---------- */
+function uiBigMap(open) {
+  const box = $('bigMap');
+  if (!open) { box.classList.add('hidden'); if (M.mode === 'map') { M.mode = 'play'; } return; }
+  if (M.mode !== 'play' || !G.L) return;
+  M.mode = 'map'; inReleaseSticks();
+  box.classList.remove('hidden');
+  uiBigMapDraw();
+}
+function uiBigMapDraw() {
+  const cv = $('bigMapC'), L = G.L, p = G.p;
+  const dpr = Math.min(2, window.devicePixelRatio || 1), cw = innerWidth, ch = innerHeight;
+  cv.width = cw * dpr; cv.height = ch * dpr; cv.style.width = cw + 'px'; cv.style.height = ch + 'px';
+  if (!UI.map || UI.map.L !== L) uiMapBuild(L);
+  uiMapUpdate();
+  const M2 = UI.map, x = cv.getContext('2d');
+  // Ausschnitt: alle entdeckten Zellen (gedreht wie die Kamera) einpassen
+  const ca = Math.cos(R3.az), sa = Math.sin(R3.az);
+  let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
+  const add = (wx, wy) => { const u = wx * ca - wy * sa, v = wx * sa + wy * ca; x0 = Math.min(x0, u); x1 = Math.max(x1, u); y0 = Math.min(y0, v); y1 = Math.max(y1, v); };
+  for (let i = 0; i < G.seen.length; i += 1) if (G.seen[i] && L.grid[i] !== C_WALL) { const cx = i % L.W, cy = (i / L.W) | 0; add(cx, cy); add(cx + 1, cy + 1); }
+  add(p.x - 6, p.y - 6); add(p.x + 6, p.y + 6);
+  const pad = 60 * dpr, sc = Math.min((cv.width - pad * 2) / (x1 - x0), (cv.height - pad * 2) / (y1 - y0), 34 * dpr);
+  x.setTransform(1, 0, 0, 1, 0, 0);
+  x.fillStyle = '#0b1420'; x.fillRect(0, 0, cv.width, cv.height);
+  // Blaupausen-Raster
+  x.strokeStyle = 'rgba(120,170,230,0.07)'; x.lineWidth = 1;
+  const gs = 40 * dpr;
+  x.beginPath(); for (let gx = 0; gx < cv.width; gx += gs) { x.moveTo(gx, 0); x.lineTo(gx, cv.height); } for (let gy = 0; gy < cv.height; gy += gs) { x.moveTo(0, gy); x.lineTo(cv.width, gy); } x.stroke();
+  x.save();
+  x.translate(cv.width / 2, cv.height / 2); x.scale(sc, sc); x.translate(-(x0 + x1) / 2, -(y0 + y1) / 2); x.rotate(R3.az);
+  x.globalAlpha = 0.8; x.drawImage(M2.floorC, 0, 0, L.W, L.H);
+  x.globalAlpha = 1; x.drawImage(M2.wallC, 0, 0, L.W, L.H);
+  uiMapMarks(x, 0, true);
+  x.translate(p.x, p.y); x.rotate(p.ang);
+  x.fillStyle = 'rgba(255,240,200,0.18)'; x.beginPath(); x.moveTo(0, 0); x.arc(0, 0, 6, -viewHalf(), viewHalf()); x.closePath(); x.fill();
+  x.fillStyle = '#fff'; x.beginPath(); x.moveTo(1.1, 0); x.lineTo(-0.7, 0.75); x.lineTo(-0.35, 0); x.lineTo(-0.7, -0.75); x.closePath(); x.fill();
+  x.restore();
+  // Legende
+  const items = [['#ffffff', 'Du'], [p.hasKey ? '#36ef78' : '#8a3a3a', 'Ausgang (Quadrat)'], ['#ffd21a', 'Schlüsselkarte'],
+    ['#9fb0c4', 'Tür'], ['#c98a45', 'klemmt (eintreten)'], [KEY_COL.rot, 'rote Tür / Schlüssel'], [KEY_COL.blau, 'blaue Tür / Schlüssel'], [KEY_COL.gelb, 'gelbe Tür / Schlüssel'],
+    ['#8fd0ff', 'Waffe'], ['#e0a040', 'Munition'], ['#ff6a6a', 'Verband']];
+  const keys = Object.keys(G.keys);
+  $('bigMapInfo').innerHTML = `<b>Level ${G.levelNo} · ${L.theme.name}</b><span>${p.hasKey ? '🚪 Lauf zum Ausgang!' : '🔑 Finde die Schlüsselkarte'}</span>` +
+    (keys.length ? `<span>Schlüssel: ${keys.map(k => `<i style="background:${KEY_COL[k]}"></i>`).join('')}</span>` : '') +
+    `<div class="leg">${items.map(([c, t]) => `<span><i style="background:${c}"></i>${t}</span>`).join('')}</div><small>Antippen zum Schließen</small>`;
 }
 
 function uiShow(id) {
@@ -3903,6 +4263,7 @@ function handleEvent(e) {
       else if (e.kind === 'weapon') { sfx('swap'); uiBanner(`<b>${WEAPONS[e.w].name}</b><br><span>${WCLASS[WEAPONS[e.w].cls].name}</span>`, 'info', 1.8); }
       else if (e.kind === 'knife') { sfx('knife'); uiBanner('<b>🔪 Messer gefunden</b><br><span>Stich nach vorne · lautlos · viel Schaden</span>', 'info', 2.4); }
       else if (e.kind === 'bandage') { sfx('pickup'); uiFloat(e.x, e.y, 0.8, '+1 Verband', '#ff8a8a'); }
+      else if (e.kind === 'dkey') { sfx('dkey'); uiBanner(`<b>🗝 ${KEY_NAMES[e.color][0].toUpperCase() + KEY_NAMES[e.color].slice(1)} Schlüssel</b><br><span>öffnet die ${e.color === 'gelb' ? 'gelbe' : e.color === 'rot' ? 'rote' : 'blaue'} Tür</span>`, 'info', 2.2); }
       else { sfx('key'); }
       break;
     case 'alarm':
@@ -3913,6 +4274,14 @@ function handleEvent(e) {
     case 'fullHp': uiBanner('Du bist nicht verletzt', '', 1.2); break;
     case 'noBandage': uiBanner('Kein Verband', '', 1.2); break;
     case 'locked': sfx('locked'); uiBanner('🔒 Verschlossen – finde zuerst die Schlüsselkarte', '', 2.4); break;
+    case 'doorOpen': sfx('doorOpen'); break;
+    case 'doorClose': sfx('doorClose'); break;
+    case 'kick': sfx('kick'); break;
+    case 'thump': sfx('thump', near(e.x, e.y, 18)); break;
+    case 'doorBreak': sfx('doorBreak', Math.max(0.3, near(e.x, e.y, 20))); break;
+    case 'unlock': sfx('unlock'); break;
+    case 'needKey': sfx('locked'); uiBanner(`🔒 Verschlossen – du brauchst den <b>${KEY_NAMES[e.color]} Schlüssel</b>`, '', 2.2); break;
+    case 'doorBlocked': uiBanner('Etwas steht in der Tür', '', 1.2); break;
     case 'win': sfx('win'); levelWon(); break;
     case 'dead': sfx('dead'); M.deadT = 1.6; break;
   }
@@ -4011,6 +4380,9 @@ function boot() {
   hold('bMelee', () => IN.shove = true);
   hold('bKnife', () => IN.knife = true);
   hold('bPick', () => IN.pickup = true);
+  $('mini').addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); uiBigMap(true); });
+  $('bigMap').addEventListener('pointerdown', e => { e.preventDefault(); uiBigMap(false); });
+  window.addEventListener('keydown', e => { if ((e.key === 'm' || e.key === 'M' || e.key === 'Tab') && !e.repeat) { e.preventDefault(); uiBigMap(M.mode !== 'map'); } else if (e.key === 'Escape' && M.mode === 'map') uiBigMap(false); });
   window.addEventListener('resize', r3Resize);
   window.addEventListener('orientationchange', () => setTimeout(r3Resize, 300));
   document.addEventListener('visibilitychange', () => { if (document.hidden) pause(true); });

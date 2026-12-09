@@ -21,7 +21,7 @@ const AUTO_REACT = 0.1, AUTO_MIN_CD = 0.26;
 const G = {
   L: null, levelNo: 1, p: null, zs: [], loot: [], ev: [], t: 0, state: 'idle',
   flow: null, flowCell: -1, flowT: 0, q: null, seen: null, seenT: 0,
-  view: null, alarm: false, stats: null, zid: 1, trickleT: 0, lockedT: 0
+  view: null, doors: [], keys: {}, alarm: false, stats: null, zid: 1, trickleT: 0, lockedT: 0
 };
 
 function simStartLevel(levelNo, seed, carry) {
@@ -37,6 +37,15 @@ function simStartLevel(levelNo, seed, carry) {
   G.zid = 1;
   G.zs = L.zombies.map(s => makeZombie(s.type, s.x, s.y, s.lying ? 'lying' : 'idle'));
   G.loot = L.loot.map((l, i) => ({ ...l, id: i, taken: false, seen: false }));
+  // Türen: normal (öffnen/schließen), klemmend (eintreten), verschlossen (Schlüssel)
+  L.doorIdx = new Int16Array(L.W * L.H).fill(-1);
+  G.doors = L.doors.filter(d => d.kind !== 'none').map((d, i) => {
+    const D = { ...d, id: i, open: false, broken: false, hp: d.kind === 'jammed' ? 3 : 1, zhp: d.kind === 'jammed' ? 10 : 6, shake: 0, cx: d.x + 0.5, cy: d.y + 0.5 };
+    L.doorIdx[d.y * L.W + d.x] = i;
+    L.block[d.y * L.W + d.x] = B_TALL;
+    return D;
+  });
+  G.keys = {};
   G.flow = new Int16Array(L.W * L.H); G.q = new Int32Array(L.W * L.H); G.flowCell = -1;
   computeFlow();
   G.seen = new Uint8Array(L.W * L.H); G.seenT = 0;
@@ -86,7 +95,7 @@ function cellWall(cx, cy) {
   const L = G.L;
   if (cx < 0 || cy < 0 || cx >= L.W || cy >= L.H) return true;
   const i = cy * L.W + cx;
-  return L.grid[i] === C_WALL || (L.grid[i] === C_EXIT && L.block[i] !== B_FREE);
+  return L.grid[i] === C_WALL || (L.grid[i] === C_EXIT && L.block[i] !== B_FREE) || (L.doorIdx && L.doorIdx[i] >= 0 && L.block[i] !== B_FREE);
 }
 // Strahl gegen Rechteck (Slab-Test): Eintrittsabstand oder -1
 function rayRect(x0, y0, dx, dy, r) {
@@ -176,13 +185,16 @@ function computeFlow() {
   G.flowCell = pc;
   let h = 0, t = 0;
   f[pc] = 0; q[t++] = pc;
+  const di = L.doorIdx, ds = G.doors;
+  // passierbar: frei, oder geschlossene Tür, die nicht verschlossen ist (Zombies hämmern sie auf; zählt wie 4 Felder)
+  const pass = j => L.block[j] === B_FREE || (di[j] >= 0 && ds[di[j]].kind !== 'locked');
   while (h < t) {
-    const i = q[h++], d = f[i] + 1;
+    const i = q[h++], d = f[i] + (di[i] >= 0 && L.block[i] !== B_FREE ? 4 : 1);
     const a = i - 1, b = i + 1, c = i - W, e = i + W;
-    if (f[a] < 0 && L.block[a] === B_FREE) { f[a] = d; q[t++] = a; }
-    if (f[b] < 0 && L.block[b] === B_FREE) { f[b] = d; q[t++] = b; }
-    if (c >= 0 && f[c] < 0 && L.block[c] === B_FREE) { f[c] = d; q[t++] = c; }
-    if (e < f.length && f[e] < 0 && L.block[e] === B_FREE) { f[e] = d; q[t++] = e; }
+    if (f[a] < 0 && pass(a)) { f[a] = d; q[t++] = a; }
+    if (f[b] < 0 && pass(b)) { f[b] = d; q[t++] = b; }
+    if (c >= 0 && f[c] < 0 && pass(c)) { f[c] = d; q[t++] = c; }
+    if (e < f.length && f[e] < 0 && pass(e)) { f[e] = d; q[t++] = e; }
   }
 }
 function flowAt(x, y) { const L = G.L; return G.flow[Math.floor(y) * L.W + Math.floor(x)]; }
@@ -230,7 +242,14 @@ function planNav(z) {
     if (best === here) break;
     px += bx; py += by;
     NAV_PTS[n++] = px + 0.5; NAV_PTS[n++] = py + 0.5;
+    const dj = L.doorIdx[py * W + px];
+    if (dj >= 0 && L.block[py * W + px] !== B_FREE) {        // geschlossene Tür im Weg: hingehen und aufhämmern
+      z.bashDoor = G.doors[dj];
+      if (n <= 4 || walkable(z.x, z.y, NAV_PTS[n - 4], NAV_PTS[n - 3], z.r * 0.95)) { z.navX = px + 0.5; z.navY = py + 0.5; return true; }
+      n -= 2; break;
+    }
   }
+  z.bashDoor = null;
   for (let i = n - 2; i >= 0; i -= 2) {
     if (i === 0 || walkable(z.x, z.y, NAV_PTS[i], NAV_PTS[i + 1], z.r * 0.95)) { z.navX = NAV_PTS[i]; z.navY = NAV_PTS[i + 1]; return true; }
   }
@@ -452,6 +471,60 @@ function stab() {
   }
   G.ev.push({ t: 'stab', hit: !!best });
 }
+/* ---------- Türen ---------- */
+function setDoorOpen(d, open) {
+  const L = G.L;
+  d.open = open;
+  L.block[d.y * L.W + d.x] = open ? B_FREE : B_TALL;
+  computeFlow();
+  for (const z of G.zs) { if (z.bashDoor === d) z.bashDoor = null; z.navT = 0; }
+}
+function breakDoor(d) {
+  d.broken = true; setDoorOpen(d, true);
+  makeNoise(10, 8);
+  G.ev.push({ t: 'doorBreak', door: d, x: d.cx, y: d.cy });
+}
+// Text für den Aktionsknopf an einer Tür
+function doorActionLabel(d) {
+  if (d.kind === 'locked' && !d.open) return G.keys[d.color] ? `Aufschließen (${KEY_NAMES[d.color]} Schlüssel)` : `Verschlossen – ${KEY_NAMES[d.color]} Schlüssel nötig`;
+  if (d.kind === 'jammed' && !d.open) return `Eintreten (${d.hp}×)`;
+  return d.open ? 'Tür schließen' : 'Tür öffnen';
+}
+const KEY_NAMES = { rot: 'roter', blau: 'blauer', gelb: 'gelber' };
+function doorAction(d) {
+  const p = G.p;
+  if (d.kind === 'locked' && !d.open) {
+    if (G.keys[d.color]) { setDoorOpen(d, true); G.ev.push({ t: 'unlock', door: d }); }
+    else G.ev.push({ t: 'needKey', color: d.color });
+    return;
+  }
+  if (d.kind === 'jammed' && !d.open) {
+    if (p.kickCd > 0) return;
+    p.kickCd = 0.6; p.kickT = 0.35; d.hp--; d.shake = 0.35;
+    makeNoise(13, 9);
+    G.ev.push({ t: 'kick', door: d });
+    if (d.hp <= 0) breakDoor(d);
+    return;
+  }
+  if (!d.open) { setDoorOpen(d, true); makeNoise(3, 4); G.ev.push({ t: 'doorOpen', door: d }); return; }
+  if (d.broken) return;
+  // schließen nur, wenn niemand in der Tür steht
+  const blockedBy = [p, ...G.zs.filter(z => !z.dead)].some(e => Math.abs(e.x - d.cx) < 0.5 + 0.25 && Math.abs(e.y - d.cy) < 0.5 + 0.25);
+  if (blockedBy) { G.ev.push({ t: 'doorBlocked' }); return; }
+  setDoorOpen(d, false); G.ev.push({ t: 'doorClose', door: d });
+}
+// nächste Tür in Reichweite der Figur
+function nearestDoor() {
+  const p = G.p;
+  let best = null, bd = 1.35;
+  for (const d of G.doors) {
+    if (d.broken) continue;
+    const dist = Math.hypot(d.cx - p.x, d.cy - p.y);
+    if (dist < bd) { bd = dist; best = d; }
+  }
+  return best;
+}
+
 // zwischen Pistole und Langwaffe wechseln
 function swapWeapon() {
   const p = G.p, o = 1 - p.cur;
@@ -532,7 +605,14 @@ function updatePlayer(dt, inp) {
   if (inp.shove && p.shoveCd <= 0) shove();
   if (inp.knife && p.knife && p.knifeCd <= 0 && p.shoveT <= 0) stab();
   if (inp.swap) swapWeapon();
-  if (inp.pickup && p.nearWeapon && !p.nearWeapon.taken) takeWeapon(p.nearWeapon);
+  p.kickCd = (p.kickCd || 0) - dt; p.kickT = Math.max(0, (p.kickT || 0) - dt);
+  p.nearDoor = nearestDoor();
+  if (inp.pickup) {
+    const dw = p.nearWeapon ? Math.hypot(p.nearWeapon.x - p.x, p.nearWeapon.y - p.y) : 9;
+    const dd = p.nearDoor ? Math.hypot(p.nearDoor.cx - p.x, p.nearDoor.cy - p.y) : 9;
+    if (p.nearWeapon && !p.nearWeapon.taken && dw <= dd) takeWeapon(p.nearWeapon);
+    else if (p.nearDoor) doorAction(p.nearDoor);
+  }
   // Nachladen
   if (p.reloadT > 0) {
     p.reloadT -= dt;
@@ -545,7 +625,7 @@ function updatePlayer(dt, inp) {
   if (inp.reload) startReload();
   // Schießen (erst wenn die Figur in Zielrichtung schaut, spätestens kurz bevor der Puffer abläuft).
   // Ein Abzug feuert W.burst Schüsse (Feuerstoß).
-  const ready = p.fireCd <= 0 && p.reloadT <= 0 && p.switchT <= 0 && p.shoveT <= 0 && p.knifeT <= 0;
+  const ready = p.fireCd <= 0 && p.reloadT <= 0 && p.switchT <= 0 && p.shoveT <= 0 && p.knifeT <= 0 && !(p.kickT > 0);
   // Automatik: trifft der Laser einen sichtbaren Zombie, wird nach kurzer Reaktionszeit geschossen
   let autoHit = false;
   if (inp.autoFire && inp.aim) {
@@ -635,6 +715,21 @@ function updateZombies(dt) {
           const tx = z.navX - z.x, ty = z.navY - z.y, td = Math.hypot(tx, ty) || 1;
           CHASE_DIR[0] = tx / td; CHASE_DIR[1] = ty / td; dir = CHASE_DIR;
         }
+      }
+      // vor einer geschlossenen Tür: dagegen hämmern, bis sie aufbricht
+      const bd = z.bashDoor;
+      if (bd && !bd.open && Math.hypot(bd.cx - z.x, bd.cy - z.y) < 0.95 + z.r) {
+        z.vx *= 0.5; z.vy *= 0.5; z.spd = 0; z.stuckT = 0; z.lastX = z.x; z.lastY = z.y;
+        z.ang += angDiff(z.ang, Math.atan2(bd.cy - z.y, bd.cx - z.x)) * Math.min(1, dt * 6);
+        z.bashT = (z.bashT || 0) + dt;
+        if (z.atkT === 0) z.atkT = 0.01;                        // Ausholen zeigen
+        if (z.bashT > 1.1) {
+          z.bashT = 0; z.atkT = -0.75;
+          bd.zhp -= z.type === 'brute' || z.type === 'boss' ? 3 : 1; bd.shake = 0.3;
+          G.ev.push({ t: 'thump', door: bd, x: bd.cx, y: bd.cy });
+          if (bd.zhp <= 0) breakDoor(bd);
+        }
+        continue;
       }
       // Feststecken: kaum Bewegung trotz Verfolgung → neu planen und seitlich ausweichen
       z.stuckT += dt;
@@ -744,6 +839,9 @@ function updatePickups(dt) {
       p.ammo[k] += n; l.taken = true;
       G.ev.push({ t: 'pickup', kind: 'ammo', ammo: k, n, x: l.x, y: l.y });
       if (curSlot().mag === 0 && curW().ammo === k) startReload();
+    } else if (l.type === 'dkey') {
+      G.keys[l.color] = true; l.taken = true;
+      G.ev.push({ t: 'pickup', kind: 'dkey', color: l.color, n: 1, x: l.x, y: l.y });
     } else if (l.type === 'knife') {
       if (p.knife) continue;
       p.knife = true; l.taken = true;

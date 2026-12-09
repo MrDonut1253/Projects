@@ -164,6 +164,7 @@ function generateLevel(seed, levelNo) {
   const find = i => { while (uf[i] !== i) { uf[i] = uf[uf[i]]; i = uf[i]; } return i; };
   const adj = rooms.map(() => []);
   const doors = [];
+  let edgeCount = 0;
   function placeDoor(e) {
     const c = e.cands.slice().sort((p, q) => p.o === 'v' ? p.y - q.y : p.x - q.x);
     let picks;
@@ -174,9 +175,10 @@ function generateLevel(seed, levelNo) {
       picks = [inner[k]];
       if (R.chance(th.wide) && inner.length > 2) picks.push(inner[k + 1 < inner.length ? k + 1 : k - 1]);
     }
+    const edge = edgeCount++, single = picks.length === 1 && !(isFlur(e.a) && isFlur(e.b));
     for (const d of picks) {
       grid[idx(d.x, d.y)] = C_FLOOR; room[idx(d.x, d.y)] = -2;
-      doors.push({ x: d.x, y: d.y, o: d.o, a: e.a, b: e.b });
+      doors.push({ x: d.x, y: d.y, o: d.o, a: e.a, b: e.b, edge, single, kind: 'none', color: null });
     }
     adj[e.a].push(e.b); adj[e.b].push(e.a);
   }
@@ -213,6 +215,12 @@ function generateLevel(seed, levelNo) {
   if (!keyCands.length) keyCands = rooms.filter(r => r !== exitRoom && r !== startRoom);
   const keyRoom = argmax(keyCands, r => Math.min(dS[r.id], dE[r.id]) * 10 + dS[r.id] + dE[r.id] + R.next() * 3);
 
+  /* ---------- 3b. Türarten: offen, normal, klemmend (eintreten), verschlossen (Schlüssel) ---------- */
+  for (const d of doors) {
+    if (!d.single) continue;
+    const r = R.next();
+    d.kind = r < 0.42 ? 'none' : r < 0.88 ? 'normal' : 'jammed';
+  }
   // Ausgangstür in der Außenwand (bevorzugt Nord/West – diese Wände zeigen zur Kamera)
   const exitOpts = [];
   if (touchN(exitRoom)) for (let x = exitRoom.x0 + 1; x < exitRoom.x1 - 1; x++) exitOpts.push({ x, y: 0, ix: x, iy: 1, side: 'n' });
@@ -369,11 +377,63 @@ function generateLevel(seed, levelNo) {
     return null;
   }
 
+  /* ---------- 6b. Verschlossene Türen (Schlüssel) – Feld für Feld geprüft ----------
+     Der Schlüssel liegt immer in einem Bereich, der ohne diese Tür erreichbar ist. Andere
+     verschlossene Türen gelten nur als passierbar, wenn ihr Schlüssel selbst erreichbar ist. */
+  const lockKeys = [];
+  {
+    const doorCell = new Map(doors.map(d => [idx(d.x, d.y), d]));
+    const reach = new Uint8Array(N), q = new Int32Array(N);
+    // erreichbare Felder, wenn 'blocked' zu bleibt; Schlüssel, die man erreicht, öffnen ihre Türen (bis nichts mehr dazukommt)
+    const reachWith = blocked => {
+      const have = new Set();
+      for (let round = 0; round < 6; round++) {
+        reach.fill(0); let h = 0, t = 0; reach[startIdx] = 1; q[t++] = startIdx;
+        while (h < t) {
+          const i = q[h++];
+          for (const j of [i - 1, i + 1, i - W, i + W]) {
+            if (reach[j] || grid[j] !== C_FLOOR || block[j] !== B_FREE) continue;
+            const d = doorCell.get(j);
+            if (d && (d === blocked || (d.kind === 'locked' && !have.has(d.color)))) continue;
+            reach[j] = 1; q[t++] = j;
+          }
+        }
+        let added = false;
+        for (const k of lockKeys) if (!have.has(k.color) && reach[k.cell]) { have.add(k.color); added = true; }
+        if (!added) break;
+      }
+      return reach;
+    };
+    const nLocks = levelNo === 1 ? (R.chance(0.5) ? 1 : 0) : levelNo < 4 ? 1 : 2;
+    const colors = ['rot', 'blau'];
+    for (let c = 0; c < nLocks; c++) {
+      const cands = R.shuffle(doors.filter(d => d.single && d.kind !== 'locked' && d.a !== startRoom.id && d.b !== startRoom.id));
+      for (const d of cands.slice(0, 30)) {
+        const r = reachWith(d);
+        let cuts = false;
+        for (let i = 0; i < N && !cuts; i++) if (grid[i] === C_FLOOR && block[i] === B_FREE && !r[i]) cuts = true;
+        if (!cuts && R.chance(0.7)) continue;                           // lohnt sich: dahinter liegt etwas
+        // Schlüsselplatz: erreichbar, nicht im Startraum, eher weit weg
+        let best = -1, bv = -1;
+        for (let i = 0; i < N; i++) {
+          if (!r[i] || room[i] < 0 || room[i] === startRoom.id || reserved[i] || doorCell.has(i)) continue;
+          const v = distS[i] + R.next() * 6;
+          if (v > bv) { bv = v; best = i; }
+        }
+        if (best < 0) continue;
+        d.kind = 'locked'; d.color = colors[c];
+        lockKeys.push({ color: colors[c], cell: best });
+        break;
+      }
+    }
+  }
+
   /* ---------- 7. Beute ---------- */
   const zCount = levelZombieCount(levelNo);
   const loot = [];
   loot.push({ type: 'key', x: key.x + 0.5, y: key.y + 0.5, n: 1 });
   used[idx(key.x, key.y)] = 1;
+  for (const lk of lockKeys) { loot.push({ type: 'dkey', color: lk.color, x: lk.cell % W + 0.5, y: Math.floor(lk.cell / W) + 0.5, n: 1 }); used[lk.cell] = 1; }
   const lootRooms = rooms.filter(r => r !== startRoom).map(r => [r, r.area * ROOM_KINDS[r.kind].loot]);
   // Munition: Menge in "Pistolenschuss-Äquivalenten", verteilt auf die drei Sorten
   const ammoTotal = Math.round(zCount * 2.7 + 14);

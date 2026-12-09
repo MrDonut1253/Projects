@@ -26,15 +26,28 @@ function uiHud(dt) {
   // zweite Waffe zum Wechseln
   const other = p.slots[1 - p.cur];
   uiSet('bSwap', 'swap', other ? WEAPONS[other.id].name : '', (e, v) => { e.classList.toggle('hidden', !v); e.querySelector('span').textContent = v; });
-  // Waffe auf dem Boden: Aufheben-Knopf mit Vergleich
-  const nw = p.nearWeapon;
-  uiSet('bPick', 'pick', nw ? nw.weapon + nw.id : '', (e, v) => {
+  // Kontextknopf: Waffe aufheben oder Tür benutzen (das Nähere gewinnt, wie in der Simulation)
+  const nw = p.nearWeapon && !p.nearWeapon.taken ? p.nearWeapon : null, nd = p.nearDoor;
+  const dw = nw ? Math.hypot(nw.x - p.x, nw.y - p.y) : 9, dd = nd ? Math.hypot(nd.cx - p.x, nd.cy - p.y) : 9;
+  const useW = nw && dw <= dd;
+  const ctx = useW ? 'w' + nw.weapon + nw.id : nd ? 'd' + nd.id + doorActionLabel(nd) : '';
+  uiSet('bPick', 'pick', ctx, (e, v) => {
     e.classList.toggle('hidden', !v);
-    if (!nw) return;
-    const w = WEAPONS[nw.weapon], dmg = w.pellets > 1 ? `${w.pellets}×${w.dmg}` : w.dmg;
-    const swapOut = p.slots[WCLASS[w.cls].slot];
-    e.innerHTML = `<b>${TOUCH_DEVICE ? '' : '[E] '}Aufheben: ${w.name}</b><small>${WCLASS[w.cls].name} · Schaden ${dmg} · Magazin ${w.mag} · ${AMMO[w.ammo].short}` +
-      (swapOut ? `<br>legt ${WEAPONS[swapOut.id].name} ab` : '') + '</small>';
+    e.classList.remove('door', 'lockedNo');
+    if (!v) return;
+    const kb = TOUCH_DEVICE ? '' : '[E] ';
+    if (useW) {
+      const w = WEAPONS[nw.weapon], dmg = w.pellets > 1 ? `${w.pellets}×${w.dmg}` : w.dmg;
+      const swapOut = p.slots[WCLASS[w.cls].slot];
+      e.innerHTML = `<b>${kb}Aufheben: ${w.name}</b><small>${WCLASS[w.cls].name} · Schaden ${dmg} · Magazin ${w.mag} · ${AMMO[w.ammo].short}` +
+        (swapOut ? `<br>legt ${WEAPONS[swapOut.id].name} ab` : '') + '</small>';
+    } else {
+      const ic = nd.kind === 'locked' && !nd.open ? (G.keys[nd.color] ? '🗝' : '🔒') : nd.kind === 'jammed' && !nd.open ? '🦶' : '🚪';
+      const sub = nd.kind === 'jammed' && !nd.open ? 'klemmt – laut, lockt Zombies an' : nd.kind === 'locked' && !nd.open && !G.keys[nd.color] ? 'Schlüssel irgendwo im Level' : '';
+      e.innerHTML = `<b>${kb}${ic} ${doorActionLabel(nd)}</b>` + (sub ? `<small>${sub}</small>` : '');
+      e.classList.add('door');
+      if (nd.kind === 'locked' && !nd.open && !G.keys[nd.color]) e.classList.add('lockedNo');
+    }
   });
   uiSet('bKnife', 'knife', p.knife ? 1 : 0, (e, v) => e.classList.toggle('hidden', !v));
   uiSet('bMelee', 'shoveCd', p.shoveCd > 0 ? 1 : 0, (e, v) => e.classList.toggle('cool', !!v));
@@ -42,6 +55,9 @@ function uiHud(dt) {
   uiSet('bandN', 'band', p.bandages, (e, v) => e.textContent = v);
   uiSet('bHeal', 'bandOff', p.bandages > 0 ? 0 : 1, (e, v) => e.classList.toggle('off', !!v));
   uiSet('keyIc', 'key', p.hasKey ? 1 : 0, (e, v) => e.classList.toggle('on', !!v));
+  uiSet('dkeys', 'dkeys', Object.keys(G.keys).sort().join(','), (e, v) => {
+    e.innerHTML = v ? v.split(',').map(c => `<i style="background:${KEY_COL[c]}"></i>`).join('') : '';
+  });
   // Schaden: roter Rand, bei wenig Leben pulsierend
   UI.hurt = Math.max(0, UI.hurt - dt * 2.2);
   const low = p.hp < 30 && !p.dead ? 0.25 + 0.15 * Math.sin(performance.now() / 180) : 0;
@@ -146,18 +162,7 @@ function uiMinimap(dt) {
   x.globalAlpha = 0.75; x.drawImage(M.floorC, 0, 0, L.W, L.H);
   x.globalAlpha = 0.95; x.drawImage(M.wallC, 0, 0, L.W, L.H);
   x.globalAlpha = 1;
-  // Ausgang
-  const ex = L.exit, exSeen = G.seen[ex.iy * L.W + ex.ix];
-  if (p.hasKey || exSeen) {
-    x.fillStyle = p.hasKey ? '#36ef78' : '#e04a3a';
-    x.beginPath(); x.arc(ex.x + 0.5, ex.y + 0.5, 0.8, 0, TAU); x.fill();
-  }
-  // Fundstücke
-  for (const l of G.loot) {
-    if (l.taken || !l.seen || Math.abs(l.x - p.x) > 16 || Math.abs(l.y - p.y) > 16) continue;
-    x.fillStyle = { key: '#ffd21a', weapon: '#8fd0ff', knife: '#cfe8ff', ammo: '#e0a040', bandage: '#ff6a6a' }[l.type];
-    x.beginPath(); x.arc(l.x, l.y, l.type === 'key' ? 0.75 : 0.35, 0, TAU); x.fill();
-  }
+  uiMapMarks(x, 16);
   // Spieler mit Sichtkegel
   x.translate(p.x, p.y); x.rotate(p.ang);
   x.fillStyle = 'rgba(255,240,200,0.22)'; x.beginPath(); x.moveTo(0, 0); x.arc(0, 0, 8, -viewHalf(), viewHalf()); x.closePath(); x.fill();
@@ -168,6 +173,92 @@ function uiMinimap(dt) {
   x.globalCompositeOperation = 'destination-out';
   x.drawImage(M.fade, 0, 0);
   x.globalCompositeOperation = 'source-over';
+}
+
+// Türen, Ausgang, Fundstücke in Weltkoordinaten (Transform ist bereits gesetzt)
+const DOOR_MAPCOL = { normal: '#9fb0c4', jammed: '#c98a45' };
+function uiMapMarks(x, range, big = false) {
+  const L = G.L, p = G.p, seenAt = (cx, cy) => G.seen[(cy | 0) * L.W + (cx | 0)];
+  const near = (ax, ay) => big || (Math.abs(ax - p.x) < range && Math.abs(ay - p.y) < range);
+  // Türen
+  x.lineCap = 'butt';
+  for (const d of G.doors) {
+    if (d.broken || !near(d.cx, d.cy) || !seenAt(d.cx, d.cy)) continue;
+    const col = d.kind === 'locked' ? KEY_COL[d.color] : DOOR_MAPCOL[d.kind];
+    x.strokeStyle = col; x.globalAlpha = d.open ? 0.45 : 1; x.lineWidth = d.open ? 0.14 : 0.32;
+    x.beginPath();
+    if (d.open) {                                           // offen: Blatt aufgeschwenkt
+      if (d.o === 'v') { x.moveTo(d.x + 0.5, d.y + 0.04); x.lineTo(d.x + 1.4, d.y + 0.04); }
+      else { x.moveTo(d.x + 0.04, d.y + 0.5); x.lineTo(d.x + 0.04, d.y + 1.4); }
+    } else if (d.o === 'v') { x.moveTo(d.x + 0.5, d.y); x.lineTo(d.x + 0.5, d.y + 1); }
+    else { x.moveTo(d.x, d.y + 0.5); x.lineTo(d.x + 1, d.y + 0.5); }
+    x.stroke();
+    if (d.kind === 'locked' && !d.open) { x.fillStyle = col; x.beginPath(); x.arc(d.cx, d.cy, big ? 0.45 : 0.32, 0, TAU); x.fill(); }
+  }
+  x.globalAlpha = 1;
+  // Ausgang
+  const ex = L.exit, exSeen = G.seen[ex.iy * L.W + ex.ix];
+  if (p.hasKey || exSeen) {
+    const er = big ? 1.0 : 0.75;                            // Ausgang als Quadrat (nicht mit Schlüsseln verwechseln)
+    x.fillStyle = p.hasKey ? '#36ef78' : '#8a3a3a'; x.fillRect(ex.x + 0.5 - er, ex.y + 0.5 - er, er * 2, er * 2);
+    x.strokeStyle = '#fff'; x.lineWidth = 0.12; x.strokeRect(ex.x + 0.5 - er, ex.y + 0.5 - er, er * 2, er * 2);
+  }
+  // Fundstücke
+  for (const l of G.loot) {
+    if (l.taken || !l.seen || !near(l.x, l.y)) continue;
+    x.fillStyle = l.type === 'dkey' ? KEY_COL[l.color] : { key: '#ffd21a', weapon: '#8fd0ff', knife: '#cfe8ff', ammo: '#e0a040', bandage: '#ff6a6a' }[l.type];
+    const r = (l.type === 'key' || l.type === 'dkey' ? 0.75 : 0.35) * (big ? 1.25 : 1);
+    x.beginPath(); x.arc(l.x, l.y, r, 0, TAU); x.fill();
+    if (l.type === 'dkey') { x.strokeStyle = '#fff'; x.lineWidth = 0.12; x.stroke(); }
+  }
+}
+
+/* ---------- Vollbild-Karte (Minikarte antippen) ---------- */
+function uiBigMap(open) {
+  const box = $('bigMap');
+  if (!open) { box.classList.add('hidden'); if (M.mode === 'map') { M.mode = 'play'; } return; }
+  if (M.mode !== 'play' || !G.L) return;
+  M.mode = 'map'; inReleaseSticks();
+  box.classList.remove('hidden');
+  uiBigMapDraw();
+}
+function uiBigMapDraw() {
+  const cv = $('bigMapC'), L = G.L, p = G.p;
+  const dpr = Math.min(2, window.devicePixelRatio || 1), cw = innerWidth, ch = innerHeight;
+  cv.width = cw * dpr; cv.height = ch * dpr; cv.style.width = cw + 'px'; cv.style.height = ch + 'px';
+  if (!UI.map || UI.map.L !== L) uiMapBuild(L);
+  uiMapUpdate();
+  const M2 = UI.map, x = cv.getContext('2d');
+  // Ausschnitt: alle entdeckten Zellen (gedreht wie die Kamera) einpassen
+  const ca = Math.cos(R3.az), sa = Math.sin(R3.az);
+  let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
+  const add = (wx, wy) => { const u = wx * ca - wy * sa, v = wx * sa + wy * ca; x0 = Math.min(x0, u); x1 = Math.max(x1, u); y0 = Math.min(y0, v); y1 = Math.max(y1, v); };
+  for (let i = 0; i < G.seen.length; i += 1) if (G.seen[i] && L.grid[i] !== C_WALL) { const cx = i % L.W, cy = (i / L.W) | 0; add(cx, cy); add(cx + 1, cy + 1); }
+  add(p.x - 6, p.y - 6); add(p.x + 6, p.y + 6);
+  const pad = 60 * dpr, sc = Math.min((cv.width - pad * 2) / (x1 - x0), (cv.height - pad * 2) / (y1 - y0), 34 * dpr);
+  x.setTransform(1, 0, 0, 1, 0, 0);
+  x.fillStyle = '#0b1420'; x.fillRect(0, 0, cv.width, cv.height);
+  // Blaupausen-Raster
+  x.strokeStyle = 'rgba(120,170,230,0.07)'; x.lineWidth = 1;
+  const gs = 40 * dpr;
+  x.beginPath(); for (let gx = 0; gx < cv.width; gx += gs) { x.moveTo(gx, 0); x.lineTo(gx, cv.height); } for (let gy = 0; gy < cv.height; gy += gs) { x.moveTo(0, gy); x.lineTo(cv.width, gy); } x.stroke();
+  x.save();
+  x.translate(cv.width / 2, cv.height / 2); x.scale(sc, sc); x.translate(-(x0 + x1) / 2, -(y0 + y1) / 2); x.rotate(R3.az);
+  x.globalAlpha = 0.8; x.drawImage(M2.floorC, 0, 0, L.W, L.H);
+  x.globalAlpha = 1; x.drawImage(M2.wallC, 0, 0, L.W, L.H);
+  uiMapMarks(x, 0, true);
+  x.translate(p.x, p.y); x.rotate(p.ang);
+  x.fillStyle = 'rgba(255,240,200,0.18)'; x.beginPath(); x.moveTo(0, 0); x.arc(0, 0, 6, -viewHalf(), viewHalf()); x.closePath(); x.fill();
+  x.fillStyle = '#fff'; x.beginPath(); x.moveTo(1.1, 0); x.lineTo(-0.7, 0.75); x.lineTo(-0.35, 0); x.lineTo(-0.7, -0.75); x.closePath(); x.fill();
+  x.restore();
+  // Legende
+  const items = [['#ffffff', 'Du'], [p.hasKey ? '#36ef78' : '#8a3a3a', 'Ausgang (Quadrat)'], ['#ffd21a', 'Schlüsselkarte'],
+    ['#9fb0c4', 'Tür'], ['#c98a45', 'klemmt (eintreten)'], [KEY_COL.rot, 'rote Tür / Schlüssel'], [KEY_COL.blau, 'blaue Tür / Schlüssel'], [KEY_COL.gelb, 'gelbe Tür / Schlüssel'],
+    ['#8fd0ff', 'Waffe'], ['#e0a040', 'Munition'], ['#ff6a6a', 'Verband']];
+  const keys = Object.keys(G.keys);
+  $('bigMapInfo').innerHTML = `<b>Level ${G.levelNo} · ${L.theme.name}</b><span>${p.hasKey ? '🚪 Lauf zum Ausgang!' : '🔑 Finde die Schlüsselkarte'}</span>` +
+    (keys.length ? `<span>Schlüssel: ${keys.map(k => `<i style="background:${KEY_COL[k]}"></i>`).join('')}</span>` : '') +
+    `<div class="leg">${items.map(([c, t]) => `<span><i style="background:${c}"></i>${t}</span>`).join('')}</div><small>Antippen zum Schließen</small>`;
 }
 
 function uiShow(id) {

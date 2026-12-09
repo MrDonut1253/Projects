@@ -110,6 +110,7 @@ function handleEvent(e) {
       else if (e.kind === 'weapon') { sfx('swap'); uiBanner(`<b>${WEAPONS[e.w].name}</b><br><span>${WCLASS[WEAPONS[e.w].cls].name}</span>`, 'info', 1.8); }
       else if (e.kind === 'knife') { sfx('knife'); uiBanner('<b>🔪 Messer gefunden</b><br><span>Stich nach vorne · lautlos · viel Schaden</span>', 'info', 2.4); }
       else if (e.kind === 'bandage') { sfx('pickup'); uiFloat(e.x, e.y, 0.8, '+1 Verband', '#ff8a8a'); }
+      else if (e.kind === 'dkey') { sfx('dkey'); uiBanner(`<b>🗝 ${KEY_NAMES[e.color][0].toUpperCase() + KEY_NAMES[e.color].slice(1)} Schlüssel</b><br><span>öffnet die ${e.color === 'gelb' ? 'gelbe' : e.color === 'rot' ? 'rote' : 'blaue'} Tür</span>`, 'info', 2.2); }
       else { sfx('key'); }
       break;
     case 'alarm':
@@ -120,6 +121,14 @@ function handleEvent(e) {
     case 'fullHp': uiBanner('Du bist nicht verletzt', '', 1.2); break;
     case 'noBandage': uiBanner('Kein Verband', '', 1.2); break;
     case 'locked': sfx('locked'); uiBanner('🔒 Verschlossen – finde zuerst die Schlüsselkarte', '', 2.4); break;
+    case 'doorOpen': sfx('doorOpen'); break;
+    case 'doorClose': sfx('doorClose'); break;
+    case 'kick': sfx('kick'); break;
+    case 'thump': sfx('thump', near(e.x, e.y, 18)); break;
+    case 'doorBreak': sfx('doorBreak', Math.max(0.3, near(e.x, e.y, 20))); break;
+    case 'unlock': sfx('unlock'); break;
+    case 'needKey': sfx('locked'); uiBanner(`🔒 Verschlossen – du brauchst den <b>${KEY_NAMES[e.color]} Schlüssel</b>`, '', 2.2); break;
+    case 'doorBlocked': uiBanner('Etwas steht in der Tür', '', 1.2); break;
     case 'win': sfx('win'); levelWon(); break;
     case 'dead': sfx('dead'); M.deadT = 1.6; break;
   }
@@ -218,6 +227,9 @@ function boot() {
   hold('bMelee', () => IN.shove = true);
   hold('bKnife', () => IN.knife = true);
   hold('bPick', () => IN.pickup = true);
+  $('mini').addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); uiBigMap(true); });
+  $('bigMap').addEventListener('pointerdown', e => { e.preventDefault(); uiBigMap(false); });
+  window.addEventListener('keydown', e => { if ((e.key === 'm' || e.key === 'M' || e.key === 'Tab') && !e.repeat) { e.preventDefault(); uiBigMap(M.mode !== 'map'); } else if (e.key === 'Escape' && M.mode === 'map') uiBigMap(false); });
   window.addEventListener('resize', r3Resize);
   window.addEventListener('orientationchange', () => setTimeout(r3Resize, 300));
   document.addEventListener('visibilitychange', () => { if (document.hidden) pause(true); });

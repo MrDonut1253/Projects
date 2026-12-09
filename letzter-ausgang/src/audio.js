@@ -140,6 +140,13 @@ function sfx(name, vol = 1) {
     case 'locked': _tone(t, 0.12, 0.2, 'square', 220, 220); _tone(t + 0.16, 0.18, 0.2, 'square', 165, 165); break;
     case 'win': [392, 523, 659, 784, 1047].forEach((f, i) => _tone(t + i * 0.11, 0.3, 0.16, 'triangle', f, f)); break;
     case 'dead': _tone(t, 1.4, 0.3, 'sawtooth', 220, 40); _noise(t, 1.2, 0.2, 'lowpass', 800, 60); break;
+    case 'doorOpen': _tone(t, 0.35, 0.05, 'sawtooth', rnd(180, 230), rnd(260, 320)); _noise(t, 0.3, 0.08, 'bandpass', 900, 1400, 6); break;     // Knarzen
+    case 'doorClose': _noise(t, 0.12, 0.45, 'lowpass', 700, 120, 1.2); _tone(t, 0.1, 0.18, 'sine', 120, 60); _noise(t + 0.08, 0.04, 0.15, 'highpass', 3000, 3000, 2); break;
+    case 'kick': _noise(t, 0.16, 0.8, 'lowpass', 900, 90, 1.4); _tone(t, 0.16, 0.4, 'sine', 95, 45); _noise(t + 0.02, 0.2, 0.2, 'bandpass', 1500, 700, 3); break;
+    case 'thump': _noise(t, 0.14, 0.6 * vol, 'lowpass', 600, 80, 1.3); _tone(t, 0.14, 0.3 * vol, 'sine', 80, 40); break;
+    case 'doorBreak': _noise(t, 0.5, 0.9 * vol, 'lowpass', 2400, 150, 0.8); _tone(t, 0.3, 0.4 * vol, 'sine', 70, 30); for (let i = 0; i < 5; i++) _noise(t + 0.05 + i * rnd(0.04, 0.09), 0.06, 0.25 * vol, 'bandpass', rnd(1200, 2600), 900, 4); break;
+    case 'unlock': _tone(t, 0.04, 0.2, 'square', 1500, 1300); _tone(t + 0.12, 0.05, 0.22, 'square', 900, 700); _noise(t + 0.12, 0.08, 0.2, 'bandpass', 2000, 1500, 3); break;
+    case 'dkey': [880, 1175, 1568].forEach((f, i) => _tone(t + i * 0.07, 0.16, 0.14, 'triangle', f, f)); _noise(t, 0.2, 0.1, 'highpass', 5000, 7000, 2); break;
     case 'click': _tone(t, 0.03, 0.12, 'square', 1200, 1000); break;
   }
 }

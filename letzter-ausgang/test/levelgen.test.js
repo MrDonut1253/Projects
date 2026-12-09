@@ -41,11 +41,36 @@ for (let levelNo = 1; levelNo <= 12; levelNo++) {
     const zs = L.zombies.filter(z => Math.hypot(z.x - L.start.x, z.y - L.start.y) < 5);
     if (zs.length) problems.push('Zombie zu nah am Start');
     for (const l of L.loot) if (l.type === 'weapon' && !WEAPONS[l.weapon]) problems.push('unbekannte Waffe ' + l.weapon);
+    // Lösbarkeit mit Schlüsseln: einsammeln, aufschließen, bis nichts mehr dazukommt
+    {
+      const doorAt = new Map(L.doors.filter(d => d.kind === 'locked').map(d => [d.y * W + d.x, d.color]));
+      const keys = new Set(), got = new Int8Array(W * H);
+      for (let changed = true; changed;) {
+        changed = false;
+        got.fill(0); const q = [si]; got[si] = 1;
+        for (let k = 0; k < q.length; k++) {
+          const i = q[k];
+          for (const j of [i - 1, i + 1, i - W, i + W]) {
+            if (got[j] || grid[j] !== C_FLOOR || block[j] !== B_FREE) continue;
+            const lc = doorAt.get(j); if (lc && !keys.has(lc)) continue;
+            got[j] = 1; q.push(j);
+          }
+        }
+        for (const l of L.loot) if (l.type === 'dkey' && !keys.has(l.color) && got[Math.floor(l.y) * W + Math.floor(l.x)]) { keys.add(l.color); changed = true; }
+      }
+      const kc = L.loot.find(l => l.type === 'key');
+      if (!got[Math.floor(kc.y) * W + Math.floor(kc.x)]) problems.push('Schlüsselkarte hinter verschlossener Tür ohne erreichbaren Schlüssel');
+      const ex = L.exit; if (!got[ex.iy * W + ex.ix]) problems.push('Ausgang nicht erreichbar (Schlüssel)');
+      for (const d of L.doors) if (d.kind === 'locked' && !L.loot.some(l => l.type === 'dkey' && l.color === d.color)) problems.push('Schloss ohne Schlüssel');
+      stats.locks = (stats.locks || 0) + new Set(L.doors.filter(d => d.kind === 'locked').map(d => d.color)).size;
+      stats.doorsN = (stats.doorsN || 0) + L.doors.filter(d => d.kind === 'normal').length;
+      stats.doorsJ = (stats.doorsJ || 0) + L.doors.filter(d => d.kind === 'jammed').length;
+    }
     if (problems.length) { fails++; console.log(`Level ${levelNo} Seed ${seed}:`, problems.join(', ')); }
     stats.rooms += L.rooms.length; stats.props += L.props.length; stats.zombies += L.zombies.length;
     stats.ammo += L.loot.filter(l => l.type === 'ammo').reduce((a, l) => a + l.n, 0);
     stats.weapons = (stats.weapons || 0) + L.loot.filter(l => l.type === 'weapon').length;
   }
 }
-console.log(`${total - fails}/${total} Level ok · Ø ${(stats.rooms / total).toFixed(1)} Räume, ${(stats.props / total).toFixed(1)} Möbel, ${(stats.zombies / total).toFixed(1)} Zombies, ${(stats.ammo / total).toFixed(0)} Schuss, ${(stats.weapons / total).toFixed(1)} Waffen · Ø ${(stats.ms / total).toFixed(1)} ms`);
+console.log(`${total - fails}/${total} Level ok · Ø ${(stats.rooms / total).toFixed(1)} Räume, ${(stats.props / total).toFixed(1)} Möbel, ${(stats.zombies / total).toFixed(1)} Zombies, ${(stats.ammo / total).toFixed(0)} Schuss, ${(stats.weapons / total).toFixed(1)} Waffen, Türen ${(stats.doorsN / total).toFixed(1)} normal / ${(stats.doorsJ / total).toFixed(1)} klemmend / ${(stats.locks / total).toFixed(1)} Schlösser · Ø ${(stats.ms / total).toFixed(1)} ms`);
 process.exit(fails ? 1 : 0);

@@ -36,7 +36,14 @@
   #keyIc.on { opacity: 1; filter: none; transform: scale(1.15); }
   #topRight { position: absolute; top: calc(env(safe-area-inset-top) + 10px); right: calc(env(safe-area-inset-right) + 12px); display: flex; gap: 10px; align-items: flex-start; }
   .sbtn { width: 46px; height: 46px; border-radius: 13px; border: none; background: rgba(30,36,46,.7); color: #fff; font-size: 22px; display: flex; align-items: center; justify-content: center; }
-  #mini { width: 180px; height: 180px; }
+  #mini { width: 180px; height: 180px; pointer-events: auto; cursor: pointer; }
+  #bigMap { position: fixed; inset: 0; z-index: 9; background: #0b1420; }
+  #bigMap.hidden { display: none; }
+  #bigMapInfo { position: absolute; left: calc(env(safe-area-inset-left) + 18px); top: calc(env(safe-area-inset-top) + 16px); color: #cfe3ff; display: flex; flex-direction: column; gap: 6px; font-size: 15px; pointer-events: none; text-shadow: 0 1px 3px #000; }
+  #bigMapInfo b { font-size: 19px; color: #fff; }
+  #bigMapInfo i { display: inline-block; width: 11px; height: 11px; border-radius: 50%; margin: 0 6px 0 2px; vertical-align: -1px; }
+  #bigMapInfo .leg { display: grid; grid-template-columns: auto auto; gap: 3px 16px; font-size: 12px; opacity: .85; margin-top: 6px; }
+  #bigMapInfo small { opacity: .5; margin-top: 4px; }
   #rightBtns {
     position: absolute; right: calc(env(safe-area-inset-right) + 18px); top: 50%; transform: translateY(-30%);
     display: flex; flex-direction: column; gap: 14px; align-items: center;
@@ -62,6 +69,10 @@
     background: rgba(25, 60, 95, .88); border: 2px solid rgba(140, 200, 255, .6); color: #fff; border-radius: 16px;
     padding: 10px 22px; font: inherit; display: flex; flex-direction: column; gap: 3px; align-items: center; text-align: center;
   }
+  #bPick.door { background: rgba(60, 45, 25, .88); border-color: rgba(255, 200, 120, .55); }
+  #bPick.lockedNo { background: rgba(70, 25, 25, .85); border-color: rgba(255, 110, 100, .5); }
+  #dkeys { display: flex; gap: 4px; margin-left: 4px; }
+  #dkeys i { width: 9px; height: 20px; border-radius: 5px 5px 2px 2px; box-shadow: 0 0 6px currentColor; border: 1px solid rgba(255,255,255,.5); }
   #bPick b { font-size: 18px; } #bPick small { font-size: 12px; opacity: .85; }
   #ammo small { font-size: 15px; opacity: .7; }
   #bReload .lbl { font-size: 11px; opacity: .75; letter-spacing: .5px; margin-top: -2px; }
@@ -117,11 +128,12 @@
 <div class="stick" id="stickL"><i></i></div>
 <div class="stick" id="stickR"><i></i></div>
 
+<div id="bigMap" class="hidden"><canvas id="bigMapC"></canvas><div id="bigMapInfo"></div></div>
 <div id="hud" class="hidden">
   <div id="topLeft">
     <div id="lvl"></div>
     <div id="obj"></div>
-    <div id="hpRow"><span>❤</span><div id="hpbar"><div id="hpfill"></div></div><span id="hptxt">100</span><span id="keyIc">🔑</span></div>
+    <div id="hpRow"><span>❤</span><div id="hpbar"><div id="hpfill"></div></div><span id="hptxt">100</span><span id="keyIc">🔑</span><span id="dkeys"></span></div>
   </div>
   <div id="topRight">
     <canvas id="mini" width="360" height="360"></canvas>

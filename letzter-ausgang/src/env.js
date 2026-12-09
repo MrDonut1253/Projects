@@ -172,7 +172,7 @@ function buildWalls(L, wg, PR, roomAt) {
     }
     // offenes Türblatt an der Wand (nur bei einfachen Türen)
     const wide = doorAt.has((y - 1) * W + x) || doorAt.has((y + 1) * W + x) || doorAt.has(y * W + x - 1) || doorAt.has(y * W + x + 1);
-    if (wide || !PR.chance(0.7)) continue;
+    if (wide || d.kind !== 'none' || !PR.chance(0.5)) continue;   // echte Türen werden beweglich gebaut (render.js)
     const side = PR.chance(0.5) ? 1 : -1, c = shade(dcol, 0.95 + PR.next() * 0.1);
     if (d.o === 'v') {
       const px = side > 0 ? x + 1 + 0.03 : x - 0.03;

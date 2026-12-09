@@ -524,6 +524,7 @@ function r3BuildLevel(L) {
   R3.exitObj = { g: eg, door, bar, sign, open: 0 };
 
   for (const l of G.loot) makeLootObj(l);
+  buildDoors();
   // Kamera sofort auf den Spieler
   R3.cam.x = G.p.x; R3.cam.z = G.p.y; R3.cam.lx = 0; R3.cam.lz = 0;
   r3Precompile();
@@ -540,6 +541,12 @@ function makeLootObj(l) {
     const g2 = new GB(); g2.box(0, 0.06, 0, 0.32, 0.12, 0.24, '#eeeeee'); g2.box(0, 0.125, 0, 0.18, 0.01, 0.05, '#d02020').box(0, 0.125, 0, 0.05, 0.01, 0.16, '#d02020');
     o.add(new THREE.Mesh(g2.build(), new THREE.MeshLambertMaterial({ vertexColors: true })));
     o.add(glowAt('#ff6060', 0.9, 0.5, 0.2));
+  } else if (l.type === 'dkey') {
+    const kc = KEY_COL[l.color], g2 = new GB();
+    g2.cyl(0, 0.02, -0.08, 0.06, 0.025, kc, 10).box(0, 0.02, 0.04, 0.03, 0.02, 0.18, kc).box(0.03, 0.02, 0.11, 0.05, 0.02, 0.03, kc).box(0.03, 0.02, 0.07, 0.04, 0.02, 0.025, kc);
+    const km = new THREE.Mesh(g2.build(), new THREE.MeshLambertMaterial({ vertexColors: true, emissive: shade(kc, 0.25) }));
+    km.position.y = 0.3; o.add(km); o.userData.dkey = km;
+    o.add(glowAt(kc, 1.3, 0.85, 0.3));
   } else if (l.type === 'knife') {
     const g2 = new GB(); g2.box(0.07, 0.02, 0, 0.24, 0.02, 0.05, '#c9ced4').box(-0.1, 0.025, 0, 0.11, 0.035, 0.045, '#2a1e14');
     const km = new THREE.Mesh(g2.build(), new THREE.MeshLambertMaterial({ vertexColors: true, emissive: '#1a2430' }));
@@ -615,6 +622,76 @@ function r3Precompile() {
   for (const o of hidden) o.visible = false;
 }
 
+/* ---------- Türen (beweglich) ----------
+   Drehpunkt an der Zarge; zu = quer in der Öffnung, offen = 90° in den Raum geschwenkt.
+   Normal: Holz. Klemmend: vernagelte Bretter. Verschlossen: Stahl mit farbigem Schloss. */
+const KEY_COL = { rot: '#e0302a', blau: '#2f7bff', gelb: '#ffcc22' };
+function doorGeo(kind, color, theme) {
+  const key = 'door-' + kind + (color || '') + theme;
+  return GEO[key] || (GEO[key] = (() => {
+    const g = new GB(), wood = DOOR_COL[theme] || '#6b5038';
+    // Türblatt: entlang lokal +x (0..0.9), Dicke in z, Höhe y
+    if (kind === 'locked') {
+      g.box(0.46, 1.03, 0, 0.9, 2.04, 0.07, '#5a6168');
+      for (const sz of [-1, 1]) {
+        g.box(0.46, 1.65, sz * 0.04, 0.8, 0.5, 0.01, '#4a5056').box(0.46, 0.55, sz * 0.04, 0.8, 0.6, 0.01, '#4a5056');
+        g.box(0.46, 1.05, sz * 0.045, 0.86, 0.08, 0.012, KEY_COL[color]);            // farbiges Band
+        g.box(0.78, 1.0, sz * 0.05, 0.1, 0.16, 0.02, '#2a2d31');                      // Schloss
+      }
+    } else {
+      g.box(0.46, 1.03, 0, 0.9, 2.04, 0.06, wood);
+      for (const sz of [-1, 1]) {
+        g.box(0.46, 1.5, sz * 0.033, 0.7, 0.7, 0.008, shade(wood, 0.85)).box(0.46, 0.55, sz * 0.033, 0.7, 0.75, 0.008, shade(wood, 0.85));
+        g.box(0.8, 1.0, sz * 0.05, 0.12, 0.04, 0.04, '#c9c2a6');                    // Klinke
+        if (kind === 'jammed') {                                                       // vernagelte Bretter
+          g.box(0.46, 1.35, sz * 0.05, 1.0, 0.13, 0.03, '#6a5232', 0.45).box(0.46, 0.75, sz * 0.05, 1.0, 0.13, 0.03, '#5e472b', -0.4);
+          g.box(0.46, 1.05, sz * 0.05, 0.98, 0.12, 0.03, '#735a38');
+        }
+      }
+    }
+    const geo = g.build();
+    const n = geo.attributes.position.count;
+    geo.setAttribute('emis', new THREE.BufferAttribute(new Float32Array(n * 3), 3));
+    geo.setAttribute('fl', new THREE.BufferAttribute(new Float32Array(n), 1));
+    return geo;
+  })());
+}
+function buildDoors() {
+  R3.doorObjs = [];
+  const mat = R3.doorMat || (R3.doorMat = bakedMat('props'));
+  for (const d of G.doors) {
+    const piv = new THREE.Group(), leaf = new THREE.Mesh(doorGeo(d.kind, d.color, G.L.themeId), mat);
+    leaf.castShadow = true; leaf.receiveShadow = true;
+    if (d.o === 'v') { piv.position.set(d.x + 0.5, 0, d.y + 0.04); leaf.rotation.y = -Math.PI / 2; }     // Blatt entlang +z
+    else { piv.position.set(d.x + 0.04, 0, d.y + 0.5); }                                                  // Blatt entlang +x
+    piv.add(leaf);
+    let lamp = null;
+    if (d.kind === 'locked') {                       // kleine leuchtende Schloss-Lampe
+      lamp = glowSprite(KEY_COL[d.color], 0.55, 0.9);
+      lamp.position.set(d.o === 'v' ? 0 : 0.78, 1.25, d.o === 'v' ? 0.78 : 0);
+      piv.add(lamp);
+    }
+    R3.levelGroup.add(piv);
+    R3.doorObjs.push({ d, piv, leaf, lamp, ang: 0, gone: false });
+  }
+}
+function updateDoors(dt, t) {
+  for (const o of R3.doorObjs) {
+    const d = o.d;
+    // offen: in Richtung Raum b schwenken (Schwenkrichtung abhängig von der Ausrichtung)
+    const target = d.open ? (d.o === 'v' ? -Math.PI / 2 : Math.PI / 2) * -1 : 0;
+    o.ang += (target - o.ang) * Math.min(1, dt * (d.broken ? 14 : 7));
+    d.shake = Math.max(0, (d.shake || 0) - dt);
+    o.piv.rotation.y = o.ang + (d.shake > 0 ? Math.sin(t * 70) * 0.04 * d.shake / 0.3 : 0);
+    if (d.broken && !o.gone) {                      // aufgebrochen: Blatt fliegt weg, Splitter
+      o.gone = true; o.piv.visible = false;
+      burst(d.cx, 1.0, d.cy, 18, '#6a5232', 3.5, 3);
+      burst(d.cx, 0.5, d.cy, 8, '#3a2e22', 2.5, 2);
+    }
+    if (o.lamp) o.lamp.visible = !d.open && simCanSee(d.cx, d.cy);
+  }
+}
+
 /* ---------- Effekte aus Spielereignissen ---------- */
 function addDecal(x, y, s) {
   const i = R3.decalN % 260; R3.decalN++;
@@ -655,6 +732,8 @@ function r3Event(e) {
     case 'kill': addDecal(e.x + e.dx * 0.5, e.y + e.dy * 0.5, rnd(0.8, 1.3)); break;
     case 'shove': if (e.hits) R3.shake = Math.max(R3.shake, 0.18); break;
     case 'stab': if (e.hit) R3.shake = Math.max(R3.shake, 0.08); break;
+    case 'kick': R3.shake = Math.max(R3.shake, 0.14); burst(e.door.cx, 0.9, e.door.cy, 5, '#6a5232', 2, 1.5); break;
+    case 'doorBreak': if (Math.hypot(e.x - G.p.x, e.y - G.p.y) < 6) R3.shake = Math.max(R3.shake, 0.2); break;
     case 'hurt': R3.shake = Math.max(R3.shake, 0.25); burst(G.p.x, 1.2, G.p.y, 6, '#b01010', 2, 2); if (Math.random() < 0.5) addDecal(G.p.x, G.p.y, 0.35); break;
   }
 }
@@ -716,6 +795,7 @@ function r3Frame(dt, mode) {
   R3.flashT -= dt;
   R3.flashSprite.material.opacity = R3.flashT > 0 ? 0.9 : 0;
 
+  updateDoors(dt, t);
   // Ausgang
   const eo = R3.exitObj;
   eo.open += ((p.hasKey ? 1 : 0) - eo.open) * Math.min(1, dt * 3);
@@ -727,7 +807,19 @@ function r3Frame(dt, mode) {
   for (const l of G.loot) {
     let o = R3.lootObj.get(l.id);
     if (!o) { if (l.taken) continue; o = makeLootObj(l); }
-    o.visible = !l.taken && simCanSee(l.x, l.y);
+    // weich ein- und ausblenden statt hartem Aufploppen: Leuchten blendet, Gegenstand erscheint bei halber Sicht
+    const want = !l.taken && simCanSee(l.x, l.y) ? 1 : 0;
+    const ud = o.userData;
+    ud.fade = (ud.fade || 0) + (want - (ud.fade || 0)) * Math.min(1, dt * (want ? 4 : 6));
+    if (l.taken) ud.fade = 0;
+    o.visible = ud.fade > 0.02;
+    if (o.visible) {
+      if (!ud.sprites) { ud.sprites = []; ud.meshes = []; o.traverse(c => { if (c.isSprite) ud.sprites.push([c, c.material.opacity]); else if (c.isMesh) ud.meshes.push(c); }); }
+      for (const sp of ud.sprites) sp[0].material.opacity = sp[1] * ud.fade * ud.fade;
+      const mv = ud.fade > 0.35;
+      for (const me of ud.meshes) me.visible = mv;
+    }
+    if (o.userData.dkey) { o.userData.dkey.rotation.y = t * 2.2; o.userData.dkey.position.y = 0.3 + Math.sin(t * 3) * 0.06; }
     if (o.userData.gun) o.userData.gun.position.y = (G.p.nearWeapon === l ? 0.05 + Math.sin(t * 5) * 0.03 : 0);
     if (o.userData.card) { o.userData.card.rotation.y = t * 2; o.userData.stripe.rotation.y = t * 2; o.userData.card.position.y = o.userData.stripe.position.y = 0.5 + Math.sin(t * 3) * 0.08; }
   }
