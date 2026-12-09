@@ -8,7 +8,7 @@ const IN = {
   L: { id: null, ox: 0, oy: 0, x: 0, y: 0 },
   R: { id: null, ox: 0, oy: 0, x: 0, y: 0 },
   keys: {}, mouse: { x: 0, y: 0, down: false, active: false },
-  reload: false, heal: false, pause: false, fire: false, touch: false,
+  reload: false, heal: false, pause: false, fire: false, swap: false, pickup: false, touch: false,
   lastAim: null       // letzte gültige Zielrichtung des rechten Sticks (für den Schuss beim Loslassen)
 };
 
@@ -65,14 +65,17 @@ function inInit(canvas) {
   canvas.addEventListener('pointerup', end);
   canvas.addEventListener('pointercancel', end);
   canvas.addEventListener('contextmenu', e => e.preventDefault());
+  canvas.addEventListener('wheel', e => { IN.swap = true; e.preventDefault(); }, { passive: false });
   window.addEventListener('blur', () => { IN.keys = {}; IN.mouse.down = false; });
   window.addEventListener('keydown', e => {
     const k = e.key.toLowerCase();
     IN.keys[k] = true; auInit();
     if (k === 'r') IN.reload = true;
-    if (k === 'q' || k === 'h' || k === 'f') IN.heal = true;
+    if (k === 'q' || k === 'h') IN.heal = true;
+    if (k === 'e' || k === 'f') IN.pickup = true;
+    if (k === 'x' || k === 'tab' || k === '1' || k === '2') IN.swap = true;
     if (k === 'escape' || k === 'p') IN.pause = true;
-    if (k === ' ' || k.startsWith('arrow')) e.preventDefault();
+    if (k === ' ' || k === 'tab' || k.startsWith('arrow')) e.preventDefault();
   });
   window.addEventListener('keyup', e => { IN.keys[e.key.toLowerCase()] = false; });
   document.addEventListener('gesturestart', e => e.preventDefault());
@@ -110,8 +113,8 @@ function inAimStick() {
   return { x: IN.R.x / d, y: IN.R.y / d };
 }
 function inTakeEdges() {
-  const r = { reload: IN.reload, heal: IN.heal, pause: IN.pause, fire: IN.fire, lastAim: IN.lastAim };
-  IN.reload = IN.heal = IN.pause = false; IN.fire = false;
+  const r = { reload: IN.reload, heal: IN.heal, pause: IN.pause, fire: IN.fire, lastAim: IN.lastAim, swap: IN.swap, pickup: IN.pickup };
+  IN.reload = IN.heal = IN.pause = false; IN.fire = false; IN.swap = IN.pickup = false;
   if (r.fire) IN.lastAim = null;
   return r;
 }

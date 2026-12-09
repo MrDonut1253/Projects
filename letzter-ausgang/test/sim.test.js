@@ -1,7 +1,7 @@
 // Stresstest der Spiellogik ohne Grafik: ein einfacher Bot läuft durch viele Level.
 // Aufruf: node letzter-ausgang/test/sim.test.js
 const fs = require('fs'), path = require('path'), vm = require('vm');
-const src = ['rng.js', 'levelgen.js', 'sim.js'].map(f => fs.readFileSync(path.join(__dirname, '..', 'src', f), 'utf8')).join('\n');
+const src = ['rng.js', 'weapons.js', 'levelgen.js', 'sim.js'].map(f => fs.readFileSync(path.join(__dirname, '..', 'src', f), 'utf8')).join('\n');
 const ctx = { module: { exports: {} }, console, Math, Date };
 vm.createContext(ctx);
 vm.runInContext(src + '\n;globalThis.G = G; globalThis.simStartLevel = simStartLevel; globalThis.simUpdate = simUpdate; globalThis.triggerAlarm = triggerAlarm; globalThis.makeZombie = makeZombie;', ctx);
@@ -40,7 +40,7 @@ for (let run = 0; run < 40; run++) {
     let near = null, nd = 9;
     for (const z of G.zs) { if (z.dead || !z.inView) continue; const d = Math.hypot(z.x - p.x, z.y - p.y); if (d < nd) { nd = d; near = z; } }
     if (near) { const dx = near.x - p.x, dy = near.y - p.y, d = Math.hypot(dx, dy); aim = [dx / d, dy / d]; fire = true; }
-    ctx.simUpdate(1 / 60, { mx: mx / m, my: my / m, aim, fire, reload: false, heal: p.hp < 50 });
+    ctx.simUpdate(1 / 60, { mx: mx / m, my: my / m, aim, fire, reload: false, heal: p.hp < 50, pickup: !!p.nearWeapon, swap: frames % 420 === 0 });
     // Ereignisse prüfen
     for (const e of G.ev) { if (Number.isNaN(e.x)) throw new Error('NaN in Ereignis ' + e.t); }
     G.ev.length = 0;
@@ -53,6 +53,6 @@ for (let run = 0; run < 40; run++) {
   }
   totalFrames += frames;
   if (G.state === 'won') wins++; else if (G.state === 'dead') deaths++; else timeouts++;
-  console.log(`Level ${lvl}: ${G.state.padEnd(5)} nach ${(frames / 60).toFixed(0)} s · Kills ${G.stats.kills} · Schüsse ${G.stats.shots} · Leben ${Math.round(G.p.hp)} · Zombies ${G.zs.length}`);
+  console.log(`Level ${lvl}: ${G.state.padEnd(5)} nach ${(frames / 60).toFixed(0)} s · Kills ${G.stats.kills} · Schüsse ${G.stats.shots} · Leben ${Math.round(G.p.hp)} · Zombies ${G.zs.length} · ${G.p.slots.filter(Boolean).map(w => w.id).join('+')}`);
 }
 console.log(`\nBot: ${wins} entkommen, ${deaths} gestorben, ${timeouts} Zeitlimit · ${(totalFrames / ((Date.now() - t0) / 1000)).toFixed(0)} Sim-Schritte/s`);

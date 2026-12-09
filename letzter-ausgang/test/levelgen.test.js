@@ -3,11 +3,12 @@
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
-const src = ['rng.js', 'levelgen.js'].map(f => fs.readFileSync(path.join(__dirname, '..', 'src', f), 'utf8')).join('\n');
+const src = ['rng.js', 'weapons.js', 'levelgen.js'].map(f => fs.readFileSync(path.join(__dirname, '..', 'src', f), 'utf8')).join('\n');
 const ctx = { module: { exports: {} }, console };
 vm.createContext(ctx);
 vm.runInContext(src, ctx);
 const { generateLevel, C_FLOOR, C_EXIT, B_FREE } = ctx.module.exports;
+const WEAPONS = vm.runInContext('WEAPONS', ctx);
 
 let fails = 0, total = 0;
 const stats = { rooms: 0, props: 0, zombies: 0, ammo: 0, ms: 0 };
@@ -39,10 +40,12 @@ for (let levelNo = 1; levelNo <= 12; levelNo++) {
     if (L.zombies.length < L.zCount * 0.7) problems.push(`zu wenige Zombies ${L.zombies.length}/${L.zCount}`);
     const zs = L.zombies.filter(z => Math.hypot(z.x - L.start.x, z.y - L.start.y) < 5);
     if (zs.length) problems.push('Zombie zu nah am Start');
+    for (const l of L.loot) if (l.type === 'weapon' && !WEAPONS[l.weapon]) problems.push('unbekannte Waffe ' + l.weapon);
     if (problems.length) { fails++; console.log(`Level ${levelNo} Seed ${seed}:`, problems.join(', ')); }
     stats.rooms += L.rooms.length; stats.props += L.props.length; stats.zombies += L.zombies.length;
     stats.ammo += L.loot.filter(l => l.type === 'ammo').reduce((a, l) => a + l.n, 0);
+    stats.weapons = (stats.weapons || 0) + L.loot.filter(l => l.type === 'weapon').length;
   }
 }
-console.log(`${total - fails}/${total} Level ok · Ø ${(stats.rooms / total).toFixed(1)} Räume, ${(stats.props / total).toFixed(1)} Möbel, ${(stats.zombies / total).toFixed(1)} Zombies, ${(stats.ammo / total).toFixed(0)} Schuss · Ø ${(stats.ms / total).toFixed(1)} ms`);
+console.log(`${total - fails}/${total} Level ok · Ø ${(stats.rooms / total).toFixed(1)} Räume, ${(stats.props / total).toFixed(1)} Möbel, ${(stats.zombies / total).toFixed(1)} Zombies, ${(stats.ammo / total).toFixed(0)} Schuss, ${(stats.weapons / total).toFixed(1)} Waffen · Ø ${(stats.ms / total).toFixed(1)} ms`);
 process.exit(fails ? 1 : 0);

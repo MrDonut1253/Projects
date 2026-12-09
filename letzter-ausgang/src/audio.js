@@ -60,11 +60,44 @@ function sfx(name, vol = 1) {
   if (!AU.ctx || AU.muted || vol <= 0.01) return;
   const t = AU.ctx.currentTime;
   switch (name) {
-    case 'shot':
+    case 'shot': case 'shot_pistol':
       _noise(t, 0.22, 0.9 * vol, 'lowpass', 5000, 400, 0.7);
       _noise(t, 0.05, 0.6 * vol, 'highpass', 3000, 2000);
       _tone(t, 0.16, 0.8 * vol, 'sine', 170, 42);
       _noise(t + 0.05, 0.4, 0.12 * vol, 'bandpass', 900, 300, 0.8);   // Hall im Gang
+      break;
+    case 'shot_magnum':
+      _noise(t, 0.35, 1.0 * vol, 'lowpass', 4000, 250, 0.7);
+      _tone(t, 0.25, 1.0 * vol, 'sine', 130, 35);
+      _noise(t + 0.06, 0.6, 0.2 * vol, 'bandpass', 700, 200, 0.8);
+      break;
+    case 'shot_shotgun':
+      _noise(t, 0.45, 1.0 * vol, 'lowpass', 3000, 150, 0.6);
+      _tone(t, 0.3, 1.0 * vol, 'sine', 110, 30);
+      _noise(t + 0.08, 0.7, 0.22 * vol, 'bandpass', 600, 150, 0.7);
+      _noise(t + 0.45, 0.06, 0.25, 'bandpass', 1800, 1500, 3); _noise(t + 0.6, 0.07, 0.3, 'bandpass', 1400, 1200, 3);   // Repetieren
+      break;
+    case 'shot_smg':
+      _noise(t, 0.1, 0.7 * vol, 'lowpass', 6000, 800, 0.7);
+      _tone(t, 0.08, 0.5 * vol, 'sine', 200, 70);
+      break;
+    case 'shot_silenced':
+      _noise(t, 0.08, 0.35 * vol, 'bandpass', 1600, 700, 1.2);
+      _tone(t, 0.05, 0.15 * vol, 'sine', 300, 120);
+      break;
+    case 'shot_rifle':
+      _noise(t, 0.16, 0.9 * vol, 'highpass', 1500, 900, 0.7);
+      _noise(t, 0.25, 0.8 * vol, 'lowpass', 4500, 300, 0.7);
+      _tone(t, 0.14, 0.7 * vol, 'sine', 160, 50);
+      break;
+    case 'shot_sniper':
+      _noise(t, 0.12, 1.0 * vol, 'highpass', 2500, 1200, 0.7);
+      _noise(t, 0.5, 1.0 * vol, 'lowpass', 3500, 120, 0.6);
+      _tone(t, 0.35, 1.0 * vol, 'sine', 95, 28);
+      _noise(t + 0.15, 1.2, 0.25 * vol, 'bandpass', 500, 120, 0.7);   // langer Hall
+      break;
+    case 'swap':
+      _noise(t, 0.05, 0.35, 'bandpass', 1500, 1300, 3); _noise(t + 0.12, 0.06, 0.4, 'bandpass', 2200, 1900, 3);
       break;
     case 'empty': _tone(t, 0.04, 0.25, 'square', 1800, 1500); break;
     case 'reload':

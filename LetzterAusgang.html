@@ -48,7 +48,17 @@
   #bHeal { width: 66px; height: 66px; font-size: 24px; }
   #bHeal.off { opacity: .35; }
   #bandN { position: absolute; right: -2px; bottom: -2px; background: #d03030; border-radius: 10px; font-size: 13px; padding: 1px 6px; }
-  #ammo b { font-size: 28px; }
+  #ammo b { font-size: 26px; }
+  #wName { font-size: 10px; font-weight: 700; opacity: .8; max-width: 80px; line-height: 1.05; text-align: center; margin-bottom: 1px; }
+  #bReload { width: 92px; height: 92px; }
+  #bSwap { width: 70px; height: 70px; font-size: 20px; }
+  #bSwap span { font-size: 9px; font-weight: 700; opacity: .85; max-width: 64px; line-height: 1.05; text-align: center; }
+  #bPick {
+    position: absolute; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 70px); transform: translateX(-50%);
+    background: rgba(25, 60, 95, .88); border: 2px solid rgba(140, 200, 255, .6); color: #fff; border-radius: 16px;
+    padding: 10px 22px; font: inherit; display: flex; flex-direction: column; gap: 3px; align-items: center; text-align: center;
+  }
+  #bPick b { font-size: 18px; } #bPick small { font-size: 12px; opacity: .85; }
   #ammo small { font-size: 15px; opacity: .7; }
   #bReload .lbl { font-size: 11px; opacity: .75; letter-spacing: .5px; margin-top: -2px; }
   #bReload.warn { border-color: #ff5a3a; animation: pulse .5s infinite alternate; }
@@ -117,12 +127,14 @@
   </div>
   <div id="rightBtns">
     <button class="rbtn" id="bHeal">🩹<span id="bandN">1</span></button>
-    <button class="rbtn" id="bReload"><div id="reloadRing"></div><div id="ammo"></div><div class="lbl">NACHLADEN</div></button>
+    <button class="rbtn hidden" id="bSwap">🔁<span></span></button>
+    <button class="rbtn" id="bReload"><div id="reloadRing"></div><div id="wName"></div><div id="ammo"></div><div class="lbl">NACHLADEN</div></button>
   </div>
+  <button id="bPick" class="hidden"></button>
   <div id="touchHint"><span>◀ links ziehen: laufen</span><span>rechts ziehen: zielen · loslassen: Schuss ▶</span></div>
 </div>
 <div id="banner"></div>
-<div id="version">Version 13 · 09.12.2026 09:15</div>
+<div id="version">Version 14 · 09.12.2026 09:22</div>
 
 <div class="overlay" id="menuBox">
   <div class="logo">LETZTER AUSGANG<small>ENTKOMME, SOLANGE DU KANNST</small></div>
@@ -136,7 +148,7 @@
     Jedes Level wird neu erzeugt. Finde die <b>🔑 Schlüsselkarte</b>, dann geht der Alarm los und der <b>Ausgang</b> öffnet sich.<br>
     Du siehst nur, was vor dir liegt. Schüsse locken Zombies an.<br><br>
     <b>iPad:</b> links ziehen = laufen · rechts ziehen = zielen, loslassen = Schuss (zurück zur Mitte = abbrechen, kurz tippen = Schuss geradeaus) · stillstehen beim Zielen = ruhige Hand<br>
-    <b>PC:</b> WASD laufen · Maus zielen · Klick schießen · R nachladen · Q Verband · Esc Pause
+    <b>PC:</b> WASD laufen · Maus zielen · Klick schießen · R nachladen · X/Mausrad Waffe wechseln · E aufheben · Q Verband · Esc Pause
   </div>
 </div>
 
@@ -242,6 +254,77 @@ function hashSeed(a, b) {
   h ^= h >>> 16;
   return h >>> 0;
 }
+
+/* ===== weapons.js ===== */
+/* =========================================================
+   Waffen: Klassen, Munition, Werte (reine Daten)
+   ---------------------------------------------------------
+   dmg        Schaden pro Kugel/Schrotkugel
+   pellets    Kugeln pro Schuss (Schrot)
+   mag        Magazingröße          cd      Zeit zwischen Schüssen (s)
+   burst      Schüsse pro Abzug (Loslassen) – Maus gedrückt halten = Dauerfeuer
+   reload     Nachladezeit (s)      range   Reichweite (m)
+   noise      Lautstärke (m Weg, über den Zombies es hören)
+   pierce     wie viele Zombies die Kugel zusätzlich durchschlägt
+   spreadMax/spreadMove/spreadMin   Streuung (rad): unruhig / im Gehen / ruhige Hand
+   headMin/headMax                  Kopfschuss-Chance ohne / mit ruhiger Hand
+   steadyTime Zeit bis zur ruhigen Hand   recoil  wie viel Ruhe nach dem Schuss bleibt (0..1)
+   speed      Laufgeschwindigkeit (Faktor)   len  Länge bis zur Mündung (m)
+   minLevel / weight                Fundort: ab welchem Level, wie häufig
+   ========================================================= */
+const AMMO = {
+  p: { name: 'Pistolenmunition', short: '9 mm', max: 150, pick: [8, 14] },
+  s: { name: 'Schrot', short: 'Schrot', max: 40, pick: [4, 8] },
+  r: { name: 'Gewehrmunition', short: 'Gewehr', max: 90, pick: [6, 12] }
+};
+const WCLASS = {
+  pistol: { name: 'Pistole', slot: 0 },
+  shotgun: { name: 'Schrotflinte', slot: 1 },
+  smg: { name: 'Maschinenpistole', slot: 1 },
+  rifle: { name: 'Sturmgewehr', slot: 1 },
+  sniper: { name: 'Scharfschützengewehr', slot: 1 }
+};
+const WBASE = { pellets: 1, burst: 1, pierce: 0, speed: 1, steadyTime: 0.5, recoil: 0.5, headMin: 0.08, headMax: 0.4, knock: 0.12, len: 0.5, minLevel: 1, weight: 0 };
+const WEAPONS = {
+  // ---- Pistolen ----
+  dienst: { name: 'Dienstpistole', cls: 'pistol', ammo: 'p', dmg: 34, mag: 12, cd: 0.19, reload: 1.25, range: 24, noise: 18,
+    spreadMax: 0.05, spreadMove: 0.075, spreadMin: 0.006, sound: 'pistol', look: 'pistol' },
+  kompakt: { name: 'Kompaktpistole', cls: 'pistol', ammo: 'p', dmg: 25, mag: 17, cd: 0.12, reload: 1.0, range: 20, noise: 15,
+    spreadMax: 0.065, spreadMove: 0.085, spreadMin: 0.012, headMax: 0.3, steadyTime: 0.35, recoil: 0.65, sound: 'pistol', look: 'pistol', weight: 3 },
+  magnum: { name: 'Magnum-Revolver', cls: 'pistol', ammo: 'p', dmg: 85, mag: 6, cd: 0.55, reload: 2.3, range: 28, noise: 26, pierce: 1,
+    spreadMax: 0.06, spreadMove: 0.1, spreadMin: 0.004, headMax: 0.5, steadyTime: 0.6, recoil: 0.1, knock: 0.3, sound: 'magnum', look: 'magnum', minLevel: 2, weight: 2 },
+  // ---- Schrotflinten ----
+  pump: { name: 'Pumpgun', cls: 'shotgun', ammo: 's', dmg: 19, pellets: 8, mag: 6, cd: 0.85, reload: 2.6, range: 11, noise: 28,
+    spreadMax: 0.15, spreadMove: 0.19, spreadMin: 0.085, headMin: 0.05, headMax: 0.15, steadyTime: 0.4, recoil: 0.3, speed: 0.92, knock: 0.35, len: 1.0, sound: 'shotgun', look: 'shotgun', weight: 4 },
+  doppel: { name: 'Doppelflinte', cls: 'shotgun', ammo: 's', dmg: 16, pellets: 10, mag: 2, cd: 0.22, reload: 1.9, range: 8, noise: 30,
+    spreadMax: 0.2, spreadMove: 0.24, spreadMin: 0.13, headMin: 0.05, headMax: 0.12, steadyTime: 0.3, recoil: 0.4, speed: 0.95, knock: 0.45, len: 0.95, sound: 'shotgun', look: 'double', minLevel: 2, weight: 3 },
+  autoflinte: { name: 'Automatikflinte', cls: 'shotgun', ammo: 's', dmg: 16, pellets: 7, mag: 8, cd: 0.32, reload: 3.0, range: 10, noise: 28,
+    spreadMax: 0.16, spreadMove: 0.2, spreadMin: 0.1, headMin: 0.05, headMax: 0.12, steadyTime: 0.35, recoil: 0.5, speed: 0.9, knock: 0.3, len: 1.05, sound: 'shotgun', look: 'shotgun', minLevel: 4, weight: 2 },
+  // ---- Maschinenpistolen ----
+  mp: { name: 'Maschinenpistole', cls: 'smg', ammo: 'p', dmg: 19, mag: 30, cd: 0.075, burst: 4, reload: 1.7, range: 20, noise: 20,
+    spreadMax: 0.06, spreadMove: 0.08, spreadMin: 0.025, headMax: 0.2, steadyTime: 0.3, recoil: 0.85, speed: 0.97, len: 0.75, sound: 'smg', look: 'smg', minLevel: 2, weight: 4 },
+  mpsd: { name: 'Schallgedämpfte MP', cls: 'smg', ammo: 'p', dmg: 20, mag: 25, cd: 0.085, burst: 3, reload: 1.8, range: 20, noise: 7,
+    spreadMax: 0.055, spreadMove: 0.075, spreadMin: 0.02, headMax: 0.22, steadyTime: 0.3, recoil: 0.85, speed: 0.97, len: 0.95, sound: 'silenced', look: 'smgsd', minLevel: 3, weight: 2 },
+  // ---- Sturmgewehre ----
+  stgw: { name: 'Sturmgewehr', cls: 'rifle', ammo: 'r', dmg: 36, mag: 30, cd: 0.1, burst: 3, reload: 2.1, range: 28, noise: 24,
+    spreadMax: 0.045, spreadMove: 0.075, spreadMin: 0.008, headMax: 0.35, steadyTime: 0.45, recoil: 0.7, speed: 0.92, len: 1.1, sound: 'rifle', look: 'rifle', minLevel: 3, weight: 3 },
+  kampf: { name: 'Kampfgewehr', cls: 'rifle', ammo: 'r', dmg: 55, mag: 20, cd: 0.14, burst: 2, reload: 2.4, range: 30, noise: 26, pierce: 1,
+    spreadMax: 0.05, spreadMove: 0.085, spreadMin: 0.005, headMax: 0.45, steadyTime: 0.5, recoil: 0.6, speed: 0.9, knock: 0.2, len: 1.15, sound: 'rifle', look: 'rifle', minLevel: 5, weight: 2 },
+  // ---- Scharfschützengewehre ----
+  jagd: { name: 'Jagdgewehr', cls: 'sniper', ammo: 'r', dmg: 130, mag: 5, cd: 1.0, reload: 2.5, range: 40, noise: 30, pierce: 2,
+    spreadMax: 0.09, spreadMove: 0.14, spreadMin: 0.0015, headMax: 0.6, steadyTime: 0.8, recoil: 0, speed: 0.86, knock: 0.35, len: 1.25, focusR: 30, sound: 'sniper', look: 'sniper', minLevel: 3, weight: 2 },
+  schwer: { name: 'Schweres Repetiergewehr', cls: 'sniper', ammo: 'r', dmg: 220, mag: 3, cd: 1.4, reload: 3.0, range: 45, noise: 34, pierce: 4,
+    spreadMax: 0.11, spreadMove: 0.16, spreadMin: 0.001, headMax: 0.7, steadyTime: 1.0, recoil: 0, speed: 0.82, knock: 0.5, len: 1.35, focusR: 34, sound: 'sniper', look: 'sniper', minLevel: 6, weight: 1 }
+};
+for (const id in WEAPONS) WEAPONS[id] = { id, ...WBASE, ...WEAPONS[id] };
+
+// Zufällige Waffe für einen Fundort (je höher das Level, desto mehr Auswahl)
+function pickWeaponDrop(R, levelNo, exclude) {
+  const list = Object.values(WEAPONS).filter(w => w.weight > 0 && w.minLevel <= levelNo && w.id !== exclude).map(w => [w.id, w.weight + (w.minLevel >= levelNo - 1 ? 1 : 0)]);
+  return list.length ? R.weighted(list)[0] : 'kompakt';
+}
+
+if (false) module.exports = Object.assign(module.exports || {}, { AMMO, WCLASS, WEAPONS, pickWeaponDrop });
 
 /* ===== levelgen.js ===== */
 /* =========================================================
@@ -612,15 +695,34 @@ function generateLevel(seed, levelNo) {
   loot.push({ type: 'key', x: key.x + 0.5, y: key.y + 0.5, n: 1 });
   used[idx(key.x, key.y)] = 1;
   const lootRooms = rooms.filter(r => r !== startRoom).map(r => [r, r.area * ROOM_KINDS[r.kind].loot]);
+  // Munition: Menge in "Pistolenschuss-Äquivalenten", verteilt auf die drei Sorten
   const ammoTotal = Math.round(zCount * 2.7 + 14);
+  const ammoMix = levelNo === 1 ? [['p', 70], ['s', 30]] : [['p', 50], ['s', 25], ['r', 25]];
+  const AMMO_WORTH = { p: 1, s: 2.2, r: 1.6 };       // ein Schrot-/Gewehrschuss zählt mehr
   let ammoLeft = ammoTotal;
   while (ammoLeft > 0) {
     const [rm] = R.weighted(lootRooms);
     const c = randomCellIn(rm);
     if (!c) { ammoLeft -= 4; continue; }
-    const n = Math.min(ammoLeft, R.int(6, 12));
-    loot.push({ type: 'ammo', x: c.x + 0.5, y: c.y + 0.5, n });
-    used[c.i] = 1; ammoLeft -= n;
+    const kind = R.weighted(ammoMix)[0], pk = AMMO[kind].pick;
+    const n = R.int(pk[0], pk[1]);
+    loot.push({ type: 'ammo', ammo: kind, x: c.x + 0.5, y: c.y + 0.5, n });
+    used[c.i] = 1; ammoLeft -= n * AMMO_WORTH[kind];
+  }
+  // Waffen: weiter weg vom Start, mit passender Munition daneben
+  const nWeapons = 1 + (levelNo >= 3 ? 1 : 0) + (levelNo >= 7 ? 1 : 0);
+  const farRooms = lootRooms.filter(([r]) => distS[idx(Math.floor(r.cx), Math.floor(r.cy))] >= 8 || r.kind !== 'flur');
+  let lastW = null;
+  for (let k = 0; k < nWeapons; k++) {
+    const [rm] = R.weighted(farRooms.length ? farRooms : lootRooms);
+    const c = randomCellIn(rm);
+    if (!c) continue;
+    const id = pickWeaponDrop(R, levelNo, lastW); lastW = id;
+    const w = WEAPONS[id];
+    loot.push({ type: 'weapon', weapon: id, x: c.x + 0.5, y: c.y + 0.5, n: w.mag });
+    used[c.i] = 1;
+    const c2 = randomCellIn(rm);
+    if (c2) { const pk = AMMO[w.ammo].pick; loot.push({ type: 'ammo', ammo: w.ammo, x: c2.x + 0.5, y: c2.y + 0.5, n: R.int(pk[0], pk[1]) }); used[c2.i] = 1; }
   }
   const bandages = R.int(1, 2) + (levelNo >= 3 ? 1 : 0) + (levelNo >= 6 ? 1 : 0);
   for (let k = 0; k < bandages; k++) {
@@ -681,20 +783,16 @@ if (false) module.exports = { generateLevel, C_FLOOR, C_WALL, C_EXIT, B_FREE, B_
 /* =========================================================
    Spiellogik (Simulation)
    ---------------------------------------------------------
-   Spieler, Pistole, Zombie-KI, Kollision, Geräusche, Sicht.
+   Spieler, Waffen, Zombie-KI, Kollision, Geräusche, Sicht.
    Kein three.js: Grafik & Ton lesen nur G und die Ereignisse
    in G.ev. Koordinaten: x/y in Metern (y = Welt-z in 3D).
    ========================================================= */
-const PISTOL = { name: 'Pistole', dmg: 34, mag: 12, cd: 0.19, reload: 1.25, range: 24, noise: 18,
-  spreadMax: 0.05, spreadMove: 0.075, spreadMin: 0.006,      // Streuung: unruhig / im Gehen / ruhige Hand
-  headMin: 0.08, headMax: 0.4 };                              // Kopfschuss-Chance ohne / mit ruhiger Hand
-const STEADY_TIME = 0.5;   // so lange stillstehen und zielen, bis die Hand ganz ruhig ist
 const ZT = {
   walker: { hp: 100, speed: 1.3, wander: 0.45, dmg: 12, r: 0.3, sight: 7.5, scale: 1 },
   runner: { hp: 65, speed: 2.65, wander: 0.6, dmg: 8, r: 0.28, sight: 9, scale: 0.95 },
   brute: { hp: 340, speed: 1.05, wander: 0.35, dmg: 26, r: 0.42, sight: 6.5, scale: 1.3 }
 };
-const P_SPEED = 2.7, P_R = 0.28, MAX_RESERVE = 120, MAX_BANDAGES = 5, BANDAGE_HEAL = 35;
+const P_SPEED = 2.7, P_R = 0.28, MAX_BANDAGES = 5, BANDAGE_HEAL = 35, SWAP_TIME = 0.45;
 
 const G = {
   L: null, levelNo: 1, p: null, zs: [], loot: [], ev: [], t: 0, state: 'idle',
@@ -705,10 +803,11 @@ const G = {
 function simStartLevel(levelNo, seed, carry) {
   const L = generateLevel(seed, levelNo);
   G.L = L; G.levelNo = levelNo; G.t = 0; G.ev.length = 0; G.alarm = false; G.state = 'play'; G.lockedT = 0;
-  const c = carry || { hp: 100, mag: PISTOL.mag, reserve: 24, bandages: 1 };
+  const c = normCarry(carry);
   G.p = {
     x: L.start.x + 0.5, y: L.start.y + 0.5, vx: 0, vy: 0, ang: -Math.PI * 0.75, hp: c.hp, maxHp: 100,
-    mag: c.mag, reserve: c.reserve, bandages: c.bandages, reloadT: 0, fireCd: 0, bloom: 0, steady: 0, focus: 0, fireBuf: 0, fireAng: 0, aimHold: 0, hasKey: false,
+    slots: c.slots.map(w => w && { ...w }), cur: c.cur, ammo: { ...c.ammo }, bandages: c.bandages,
+    burstLeft: 0, switchT: 0, nearWeapon: null, reloadT: 0, fireCd: 0, bloom: 0, steady: 0, focus: 0, fireBuf: 0, fireAng: 0, aimHold: 0, hasKey: false,
     hurtT: 0, shotT: 9, aiming: false, dead: false
   };
   G.zid = 1;
@@ -723,6 +822,19 @@ function simStartLevel(levelNo, seed, carry) {
   G.trickleT = 40;
   G.ev.push({ t: 'levelStart' });
 }
+
+// Ausrüstung, die ins nächste Level mitgenommen wird (auch alte Spielstände umwandeln)
+function normCarry(c) {
+  if (!c) return { hp: 100, bandages: 1, slots: [{ id: 'dienst', mag: 12 }, null], cur: 0, ammo: { p: 24, s: 0, r: 0 } };
+  if (!c.slots) return { hp: c.hp ?? 100, bandages: c.bandages ?? 1, slots: [{ id: 'dienst', mag: c.mag ?? 12 }, null], cur: 0, ammo: { p: c.reserve ?? 24, s: 0, r: 0 } };
+  return c;
+}
+function simCarry() {
+  const p = G.p;
+  return { hp: p.hp, bandages: p.bandages, slots: p.slots.map(w => w && { ...w }), cur: p.cur, ammo: { ...p.ammo } };
+}
+const curSlot = () => G.p.slots[G.p.cur];
+const curW = () => WEAPONS[curSlot().id];
 
 function makeZombie(type, x, y, state) {
   const d = ZT[type];
@@ -836,7 +948,7 @@ const VIEW_R = 17, VIEW_HALF = 0.95, NEAR_R = 2.3, VIEW_RAYS = 150, NEAR_RAYS = 
 // Beim Zielen bündelt sich die Lampe: schmaler, aber weiter (p.focus 0..1)
 const FOCUS_HALF = 0.46, FOCUS_R = 23;
 const viewHalf = () => lerp(VIEW_HALF, FOCUS_HALF, G.p.focus || 0);
-const viewR = () => lerp(VIEW_R, FOCUS_R, G.p.focus || 0);
+const viewR = () => lerp(VIEW_R, (G.p.slots ? curW().focusR : 0) || FOCUS_R, G.p.focus || 0);
 function simCanSee(x, y) {
   const p = G.p, dx = x - p.x, dy = y - p.y, d = Math.hypot(dx, dy);
   if (d > viewR()) return false;
@@ -899,41 +1011,65 @@ function rayHit(x, y, dx, dy, maxD) {
   return { d: bd, z: best, wall: wd < maxD && !best };
 }
 function muzzle() {
-  const p = G.p, c = Math.cos(p.ang), s = Math.sin(p.ang);
-  // Pistole sitzt rechts vor dem Körper
-  return { x: p.x + c * 0.5 - s * 0.12, y: p.y + s * 0.5 + c * 0.12 };
+  const p = G.p, c = Math.cos(p.ang), s = Math.sin(p.ang), len = curW().len;
+  // Waffe sitzt rechts vor dem Körper
+  return { x: p.x + c * len - s * 0.12, y: p.y + s * len + c * 0.12 };
+}
+// alle Zombies entlang eines Strahls bis zur Wand, sortiert nach Abstand (für Durchschlag)
+function rayHitAll(x, y, dx, dy, maxD) {
+  const wd = rayDist(x, y, dx, dy, maxD), hits = [];
+  for (const z of G.zs) {
+    if (z.dead) continue;
+    const rr = z.r + 0.1, ox = z.x - x, oy = z.y - y, t = ox * dx + oy * dy;
+    if (t < 0 || t > wd + rr) continue;
+    const p2 = ox * ox + oy * oy - t * t;
+    if (p2 > rr * rr) continue;
+    const th = Math.max(0, t - Math.sqrt(rr * rr - p2));
+    if (th < wd) hits.push({ z, d: th });
+  }
+  hits.sort((a, b) => a.d - b.d);
+  return { wd, hits };
 }
 function shoot() {
-  const p = G.p;
-  p.mag--; p.fireCd = PISTOL.cd; p.shotT = 0;
+  const p = G.p, W = curW(), slot = curSlot();
+  slot.mag--; p.fireCd = W.cd; p.shotT = 0;
   const moving = Math.hypot(p.vx, p.vy) > 0.5, st = p.steady || 0;
-  const spread = lerp(moving ? PISTOL.spreadMove : PISTOL.spreadMax, PISTOL.spreadMin, st) + p.bloom;
-  const headChance = lerp(PISTOL.headMin, PISTOL.headMax, st);
-  p.bloom = Math.min(p.bloom + 0.02, 0.08);
-  p.steady = st * 0.5;                                     // Rückstoß: Hand muss sich neu beruhigen
-  const a = p.ang + (Math.random() + Math.random() - 1) * spread;
-  const dx = Math.cos(a), dy = Math.sin(a);
+  const spread = lerp(moving ? W.spreadMove : W.spreadMax, W.spreadMin, st) + p.bloom;
+  const headChance = lerp(W.headMin, W.headMax, st);
+  p.bloom = Math.min(p.bloom + (W.pellets > 1 ? 0.01 : 0.02), 0.08);
+  p.steady = st * W.recoil;                                 // Rückstoß: Hand muss sich neu beruhigen
   const m = muzzle();
-  // Mündung steckt nicht in der Wand
-  const start = los(p.x, p.y, m.x, m.y) ? m : { x: p.x, y: p.y };
-  const h = rayHit(start.x, start.y, dx, dy, PISTOL.range);
+  const start = los(p.x, p.y, m.x, m.y) ? m : { x: p.x, y: p.y };   // Mündung steckt nicht in der Wand
   G.stats.shots++;
-  G.ev.push({ t: 'shot', x: start.x, y: start.y, ex: start.x + dx * h.d, ey: start.y + dy * h.d, hit: !!h.z, wall: h.wall, dx, dy });
-  if (h.z) {
-    const z = h.z;
-    G.stats.hits++;
-    const head = Math.random() < headChance;
-    let dmg = PISTOL.dmg * rnd(0.88, 1.12) * (head ? 2.6 : 1);
-    if (z.state === 'lying' || z.state === 'rise') dmg *= 1.3;
-    damageZombie(z, dmg, dx, dy, head);
+  let anyHit = false;
+  for (let k = 0; k < W.pellets; k++) {
+    const a = p.ang + (Math.random() + Math.random() - 1) * spread;
+    const dx = Math.cos(a), dy = Math.sin(a);
+    const { wd, hits } = rayHitAll(start.x, start.y, dx, dy, W.range);
+    const n = Math.min(hits.length, 1 + W.pierce);
+    const stopped = n === 1 + W.pierce;                       // Kugel steckt im letzten Zombie
+    const endD = stopped ? hits[n - 1].d : wd;
+    G.ev.push({ t: 'shot', first: k === 0, snd: W.sound, x: start.x, y: start.y, ex: start.x + dx * endD, ey: start.y + dy * endD, hit: n > 0, wall: !stopped && wd < W.range, dx, dy });
+    for (let i = 0; i < n; i++) {
+      const z = hits[i].z;
+      anyHit = true;
+      const head = Math.random() < headChance;
+      let dmg = W.dmg * rnd(0.88, 1.12) * (head ? 2.6 : 1) * Math.pow(0.75, i);
+      if (z.state === 'lying' || z.state === 'rise') dmg *= 1.3;
+      // Schrot verliert auf Distanz an Wucht
+      if (W.pellets > 1) dmg *= clamp(1.25 - hits[i].d / W.range, 0.35, 1);
+      damageZombie(z, dmg, dx, dy, head, W.knock);
+    }
   }
-  makeNoise(PISTOL.noise, 9);
-  if (p.mag === 0 && p.reserve > 0) startReload();
+  if (anyHit) G.stats.hits++;
+  makeNoise(W.noise, 9);
+  if (slot.mag === 0) { p.burstLeft = 0; if (p.ammo[W.ammo] > 0) startReload(); }
 }
-function damageZombie(z, dmg, dx, dy, head) {
+function damageZombie(z, dmg, dx, dy, head, knock = 0.12) {
   z.hp -= dmg; z.hitT = 0.15;
-  z.stagger = z.type === 'brute' ? 0.08 : 0.22;
-  z.x += dx * 0.12; z.y += dy * 0.12; collide(z, z.r);
+  z.stagger = z.type === 'brute' ? 0.08 : 0.22 + knock * 0.4;
+  const kb = z.type === 'brute' ? knock * 0.4 : knock;
+  z.x += dx * kb; z.y += dy * kb; collide(z, z.r);
   if (head) G.stats.heads++;
   G.ev.push({ t: 'hit', x: z.x, y: z.y, z, head, dx, dy });
   if (z.hp <= 0) {
@@ -943,10 +1079,28 @@ function damageZombie(z, dmg, dx, dy, head) {
   } else alertZombie(z, 12);
 }
 function startReload() {
-  const p = G.p;
-  if (p.reloadT > 0 || p.mag >= PISTOL.mag || p.reserve <= 0) return;
-  p.reloadT = PISTOL.reload;
-  G.ev.push({ t: 'reload' });
+  const p = G.p, W = curW(), slot = curSlot();
+  if (p.reloadT > 0 || p.switchT > 0 || slot.mag >= W.mag || p.ammo[W.ammo] <= 0) return;
+  p.reloadT = W.reload; p.burstLeft = 0;
+  G.ev.push({ t: 'reload', w: W.id });
+}
+// zwischen Pistole und Langwaffe wechseln
+function swapWeapon() {
+  const p = G.p, o = 1 - p.cur;
+  if (!p.slots[o]) { G.ev.push({ t: 'noSwap' }); return; }
+  p.cur = o; p.switchT = SWAP_TIME; p.reloadT = 0; p.burstLeft = 0; p.fireBuf = 0; p.steady = 0;
+  G.ev.push({ t: 'swap', w: curW().id });
+}
+// Waffe vom Boden nehmen; die alte Waffe derselben Klasse-Position wird hingelegt
+function takeWeapon(l) {
+  const p = G.p, W = WEAPONS[l.weapon], slotIdx = WCLASS[W.cls].slot, old = p.slots[slotIdx];
+  l.taken = true;
+  if (old) {
+    G.loot.push({ type: 'weapon', weapon: old.id, n: old.mag, x: p.x, y: p.y, id: G.loot.length, taken: false, seen: true, dropped: true });
+  }
+  p.slots[slotIdx] = { id: W.id, mag: l.n };
+  p.cur = slotIdx; p.switchT = SWAP_TIME; p.reloadT = 0; p.burstLeft = 0; p.steady = 0;
+  G.ev.push({ t: 'pickup', kind: 'weapon', w: W.id, x: l.x, y: l.y });
 }
 
 /* ---------- Spieler ---------- */
@@ -970,7 +1124,7 @@ function updatePlayer(dt, inp) {
   // rückwärts (gegen die Blickrichtung) langsamer
   const mvl = Math.hypot(inp.mx, inp.my);
   const fwd = mvl > 0.01 ? (inp.mx * Math.cos(p.ang) + inp.my * Math.sin(p.ang)) / mvl : 1;
-  const sp = P_SPEED * (p.reloadT > 0 ? 0.85 : 1) * (0.72 + 0.28 * Math.max(0, fwd));
+  const sp = P_SPEED * curW().speed * (p.reloadT > 0 ? 0.85 : 1) * (0.72 + 0.28 * Math.max(0, fwd));
   const tvx = inp.mx * sp, tvy = inp.my * sp, k = Math.min(1, dt * 14);
   p.vx += (tvx - p.vx) * k; p.vy += (tvy - p.vy) * k;
   moveEnt(p, p.vx, p.vy, dt, P_R);
@@ -999,25 +1153,33 @@ function updatePlayer(dt, inp) {
   // Ruhige Hand: stillstehen und zielen beruhigt die Waffe, Bewegen und Drehen macht sie unruhig
   const turnRate = Math.abs(angDiff(ang0, p.ang)) / Math.max(dt, 1e-4);
   const still = Math.hypot(p.vx, p.vy) < 0.35 && turnRate < 0.8;
-  if (p.aiming && still) p.steady = Math.min(1, (p.steady || 0) + dt / STEADY_TIME);
+  if (p.aiming && still && p.switchT <= 0) p.steady = Math.min(1, (p.steady || 0) + dt / curW().steadyTime);
   else p.steady = Math.max(0, (p.steady || 0) - dt * (moving ? 3 : 1.5));
   // Lampe bündeln beim Zielen
   p.focus = (p.focus || 0) + ((p.aiming ? 1 : 0) - (p.focus || 0)) * Math.min(1, dt * 7);
+  const W = curW(), slot = curSlot();
+  // Waffe wechseln / aufheben
+  if (p.switchT > 0) p.switchT -= dt;
+  if (inp.swap) swapWeapon();
+  if (inp.pickup && p.nearWeapon && !p.nearWeapon.taken) takeWeapon(p.nearWeapon);
   // Nachladen
   if (p.reloadT > 0) {
     p.reloadT -= dt;
     if (p.reloadT <= 0) {
-      const take = Math.min(PISTOL.mag - p.mag, p.reserve);
-      p.mag += take; p.reserve -= take; p.reloadT = 0;
-      G.ev.push({ t: 'reloadDone' });
+      const take = Math.min(W.mag - slot.mag, p.ammo[W.ammo]);
+      slot.mag += take; p.ammo[W.ammo] -= take; p.reloadT = 0;
+      G.ev.push({ t: 'reloadDone', w: W.id });
     }
   }
   if (inp.reload) startReload();
-  // Schießen (erst wenn die Figur in Zielrichtung schaut, spätestens kurz bevor der Puffer abläuft)
-  if (p.fireBuf > 0 && p.fireCd <= 0 && p.reloadT <= 0 && (Math.abs(angDiff(p.ang, p.fireAng)) < 0.06 || p.fireBuf < 0.05)) {
+  // Schießen (erst wenn die Figur in Zielrichtung schaut, spätestens kurz bevor der Puffer abläuft).
+  // Ein Abzug feuert W.burst Schüsse (Feuerstoß).
+  const ready = p.fireCd <= 0 && p.reloadT <= 0 && p.switchT <= 0;
+  if (p.burstLeft > 0 && ready) { if (slot.mag > 0) { shoot(); p.burstLeft--; } else p.burstLeft = 0; }
+  else if (p.fireBuf > 0 && ready && (Math.abs(angDiff(p.ang, p.fireAng)) < 0.06 || p.fireBuf < 0.05)) {
     p.fireBuf = 0;
-    if (p.mag > 0) shoot();
-    else if (p.reserve > 0) startReload();
+    if (slot.mag > 0) { shoot(); p.burstLeft = W.burst - 1; }
+    else if (p.ammo[W.ammo] > 0) startReload();
     else { p.fireCd = 0.4; G.ev.push({ t: 'empty' }); }
   }
   // Verband
@@ -1160,14 +1322,24 @@ function spawnFar(n, hunting) {
 /* ---------- Beute, Schlüsselkarte, Ausgang ---------- */
 function updatePickups(dt) {
   const p = G.p;
+  p.nearWeapon = null;
   for (const l of G.loot) {
-    if (l.taken || Math.hypot(l.x - p.x, l.y - p.y) > 0.7) continue;
+    if (l.taken) continue;
+    const d = Math.hypot(l.x - p.x, l.y - p.y);
+    // Waffen hebt man per Knopf auf (man soll nicht ausversehen tauschen)
+    if (l.type === 'weapon') {
+      if (l.dropped && d > 1.2) l.dropped = false;               // gerade abgelegte Waffe erst nach Weggehen anbieten
+      if (d < 0.9 && !l.dropped && (!p.nearWeapon || d < Math.hypot(p.nearWeapon.x - p.x, p.nearWeapon.y - p.y))) p.nearWeapon = l;
+      continue;
+    }
+    if (d > 0.7) continue;
     if (l.type === 'ammo') {
-      if (p.reserve >= MAX_RESERVE) continue;
-      const n = Math.min(l.n, MAX_RESERVE - p.reserve);
-      p.reserve += n; l.taken = true;
-      G.ev.push({ t: 'pickup', kind: 'ammo', n, x: l.x, y: l.y });
-      if (p.mag === 0) startReload();
+      const k = l.ammo || 'p', max = AMMO[k].max;
+      if (p.ammo[k] >= max) continue;
+      const n = Math.min(l.n, max - p.ammo[k]);
+      p.ammo[k] += n; l.taken = true;
+      G.ev.push({ t: 'pickup', kind: 'ammo', ammo: k, n, x: l.x, y: l.y });
+      if (curSlot().mag === 0 && curW().ammo === k) startReload();
     } else if (l.type === 'bandage') {
       if (p.bandages >= MAX_BANDAGES) continue;
       p.bandages++; l.taken = true;
@@ -1225,7 +1397,7 @@ function simUpdate(dt, inp) {
 // Abstand bis zum Ziel in Blickrichtung (Laserlinie)
 function simAimDist() {
   const p = G.p, m = muzzle();
-  return rayHit(m.x, m.y, Math.cos(p.ang), Math.sin(p.ang), 14);
+  return rayHit(m.x, m.y, Math.cos(p.ang), Math.sin(p.ang), Math.min(curW().range, 24));
 }
 
 /* ===== audio.js ===== */
@@ -1291,11 +1463,44 @@ function sfx(name, vol = 1) {
   if (!AU.ctx || AU.muted || vol <= 0.01) return;
   const t = AU.ctx.currentTime;
   switch (name) {
-    case 'shot':
+    case 'shot': case 'shot_pistol':
       _noise(t, 0.22, 0.9 * vol, 'lowpass', 5000, 400, 0.7);
       _noise(t, 0.05, 0.6 * vol, 'highpass', 3000, 2000);
       _tone(t, 0.16, 0.8 * vol, 'sine', 170, 42);
       _noise(t + 0.05, 0.4, 0.12 * vol, 'bandpass', 900, 300, 0.8);   // Hall im Gang
+      break;
+    case 'shot_magnum':
+      _noise(t, 0.35, 1.0 * vol, 'lowpass', 4000, 250, 0.7);
+      _tone(t, 0.25, 1.0 * vol, 'sine', 130, 35);
+      _noise(t + 0.06, 0.6, 0.2 * vol, 'bandpass', 700, 200, 0.8);
+      break;
+    case 'shot_shotgun':
+      _noise(t, 0.45, 1.0 * vol, 'lowpass', 3000, 150, 0.6);
+      _tone(t, 0.3, 1.0 * vol, 'sine', 110, 30);
+      _noise(t + 0.08, 0.7, 0.22 * vol, 'bandpass', 600, 150, 0.7);
+      _noise(t + 0.45, 0.06, 0.25, 'bandpass', 1800, 1500, 3); _noise(t + 0.6, 0.07, 0.3, 'bandpass', 1400, 1200, 3);   // Repetieren
+      break;
+    case 'shot_smg':
+      _noise(t, 0.1, 0.7 * vol, 'lowpass', 6000, 800, 0.7);
+      _tone(t, 0.08, 0.5 * vol, 'sine', 200, 70);
+      break;
+    case 'shot_silenced':
+      _noise(t, 0.08, 0.35 * vol, 'bandpass', 1600, 700, 1.2);
+      _tone(t, 0.05, 0.15 * vol, 'sine', 300, 120);
+      break;
+    case 'shot_rifle':
+      _noise(t, 0.16, 0.9 * vol, 'highpass', 1500, 900, 0.7);
+      _noise(t, 0.25, 0.8 * vol, 'lowpass', 4500, 300, 0.7);
+      _tone(t, 0.14, 0.7 * vol, 'sine', 160, 50);
+      break;
+    case 'shot_sniper':
+      _noise(t, 0.12, 1.0 * vol, 'highpass', 2500, 1200, 0.7);
+      _noise(t, 0.5, 1.0 * vol, 'lowpass', 3500, 120, 0.6);
+      _tone(t, 0.35, 1.0 * vol, 'sine', 95, 28);
+      _noise(t + 0.15, 1.2, 0.25 * vol, 'bandpass', 500, 120, 0.7);   // langer Hall
+      break;
+    case 'swap':
+      _noise(t, 0.05, 0.35, 'bandpass', 1500, 1300, 3); _noise(t + 0.12, 0.06, 0.4, 'bandpass', 2200, 1900, 3);
       break;
     case 'empty': _tone(t, 0.04, 0.25, 'square', 1800, 1500); break;
     case 'reload':
@@ -1347,7 +1552,7 @@ const IN = {
   L: { id: null, ox: 0, oy: 0, x: 0, y: 0 },
   R: { id: null, ox: 0, oy: 0, x: 0, y: 0 },
   keys: {}, mouse: { x: 0, y: 0, down: false, active: false },
-  reload: false, heal: false, pause: false, fire: false, touch: false,
+  reload: false, heal: false, pause: false, fire: false, swap: false, pickup: false, touch: false,
   lastAim: null       // letzte gültige Zielrichtung des rechten Sticks (für den Schuss beim Loslassen)
 };
 
@@ -1404,14 +1609,17 @@ function inInit(canvas) {
   canvas.addEventListener('pointerup', end);
   canvas.addEventListener('pointercancel', end);
   canvas.addEventListener('contextmenu', e => e.preventDefault());
+  canvas.addEventListener('wheel', e => { IN.swap = true; e.preventDefault(); }, { passive: false });
   window.addEventListener('blur', () => { IN.keys = {}; IN.mouse.down = false; });
   window.addEventListener('keydown', e => {
     const k = e.key.toLowerCase();
     IN.keys[k] = true; auInit();
     if (k === 'r') IN.reload = true;
-    if (k === 'q' || k === 'h' || k === 'f') IN.heal = true;
+    if (k === 'q' || k === 'h') IN.heal = true;
+    if (k === 'e' || k === 'f') IN.pickup = true;
+    if (k === 'x' || k === 'tab' || k === '1' || k === '2') IN.swap = true;
     if (k === 'escape' || k === 'p') IN.pause = true;
-    if (k === ' ' || k.startsWith('arrow')) e.preventDefault();
+    if (k === ' ' || k === 'tab' || k.startsWith('arrow')) e.preventDefault();
   });
   window.addEventListener('keyup', e => { IN.keys[e.key.toLowerCase()] = false; });
   document.addEventListener('gesturestart', e => e.preventDefault());
@@ -1449,8 +1657,8 @@ function inAimStick() {
   return { x: IN.R.x / d, y: IN.R.y / d };
 }
 function inTakeEdges() {
-  const r = { reload: IN.reload, heal: IN.heal, pause: IN.pause, fire: IN.fire, lastAim: IN.lastAim };
-  IN.reload = IN.heal = IN.pause = false; IN.fire = false;
+  const r = { reload: IN.reload, heal: IN.heal, pause: IN.pause, fire: IN.fire, lastAim: IN.lastAim, swap: IN.swap, pickup: IN.pickup };
+  IN.reload = IN.heal = IN.pause = false; IN.fire = false; IN.swap = IN.pickup = false;
   if (r.fire) IN.lastAim = null;
   return r;
 }
@@ -1765,6 +1973,31 @@ const PROP_BUILD = {
 /* ---------- Figuren ---------- */
 const GEO = {}, GHOST_MATS = {};
 const gBox = (x, y, z) => { const k = x + ',' + y + ',' + z; return GEO[k] || (GEO[k] = new THREE.BoxGeometry(x, y, z)); };
+// Waffen im Arm-Koordinatensystem: Lauf entlang -y (beim Zielen nach vorne), +z = oben
+function gunParts(g, look) {
+  const blk = '#1a1b1e', dk = '#2a2b2e', wood = '#6b4423';
+  switch (look) {
+    case 'magnum': g.box(0, -0.74, 0.05, 0.07, 0.4, 0.09, '#8d9096').box(0, -0.6, 0.05, 0.11, 0.12, 0.12, '#6b6e73').box(0, -0.55, -0.07, 0.06, 0.08, 0.13, '#5a3a22'); break;
+    case 'shotgun': g.box(0, -0.68, 0.03, 0.08, 0.28, 0.12, '#222').box(0, -1.05, 0.06, 0.05, 0.56, 0.05, '#2a2a2c').box(0, -0.95, -0.01, 0.07, 0.2, 0.07, wood).box(0, -0.48, -0.03, 0.07, 0.22, 0.11, wood); break;
+    case 'double': g.box(-0.026, -1.0, 0.05, 0.045, 0.6, 0.045, '#2a2a2c').box(0.026, -1.0, 0.05, 0.045, 0.6, 0.045, '#2a2a2c').box(0, -0.68, 0.02, 0.09, 0.22, 0.11, '#3a3a3c').box(0, -0.85, -0.01, 0.08, 0.16, 0.06, wood).box(0, -0.48, -0.03, 0.07, 0.24, 0.11, wood); break;
+    case 'smg': g.box(0, -0.72, 0.04, 0.08, 0.34, 0.13, '#26272b').box(0, -0.68, -0.11, 0.05, 0.07, 0.18, dk).box(0, -0.93, 0.06, 0.04, 0.12, 0.04, blk); break;
+    case 'smgsd': g.box(0, -0.72, 0.04, 0.08, 0.34, 0.13, '#26272b').box(0, -0.68, -0.11, 0.05, 0.07, 0.18, dk).box(0, -1.07, 0.06, 0.065, 0.36, 0.065, '#3a3b3f'); break;
+    case 'rifle': g.box(0, -0.76, 0.04, 0.08, 0.46, 0.13, '#2d3027').box(0, -0.68, -0.13, 0.05, 0.09, 0.2, '#1f2020').box(0, -1.13, 0.06, 0.04, 0.3, 0.04, blk).box(0, -0.45, 0.02, 0.07, 0.2, 0.12, '#2d3027').box(0, -0.8, 0.13, 0.03, 0.12, 0.04, blk); break;
+    case 'sniper': g.box(0, -0.8, 0.03, 0.07, 0.62, 0.11, '#5a3f26').box(0, -1.28, 0.06, 0.04, 0.36, 0.04, '#222').box(0, -0.82, 0.16, 0.06, 0.32, 0.06, '#111').box(0, -0.68, 0.11, 0.03, 0.05, 0.06, '#111'); break;
+    default: g.box(0, -0.66, 0.04, 0.07, 0.3, 0.12, blk).box(0, -0.56, -0.07, 0.06, 0.08, 0.13, dk);
+  }
+  return g;
+}
+// Waffe am Boden (liegend)
+function floorGunGeo(look) {
+  return GEO['floor-' + look] || (GEO['floor-' + look] = (() => {
+    const g = gunParts(new GB(), look).build();
+    g.rotateX(-Math.PI / 2); g.computeBoundingBox();
+    const b = g.boundingBox;
+    g.translate(-(b.min.x + b.max.x) / 2, -b.min.y + 0.01, -(b.min.z + b.max.z) / 2);
+    return g;
+  })());
+}
 let HUMAN_MAT = null, EYE_MAT = null;
 const HGEO = {};
 // baut ein Teil einmal und verwendet es für gleich aussehende Figuren wieder
@@ -1797,12 +2030,13 @@ function makeHuman(o) {
   const legL = pivot(-0.12 * w, 0.82, 0), legR = pivot(0.12 * w, 0.82, 0);
   mk(legGeo, legL); mk(legGeo, legR);
   const armL = pivot(-0.33 * w, 1.38, 0), armR = pivot(0.33 * w, 1.38, 0);
-  const arm = gun => hPart(['a', o.shirt, o.skin, gun].join(), g => {
+  const arm = look => hPart(['a', o.shirt, o.skin, look].join(), g => {
     g.box(0, -0.14, 0, 0.15, 0.32, 0.17, o.shirt).box(0, -0.43, 0, 0.13, 0.3, 0.14, o.skin);
-    if (gun) g.box(0, -0.66, 0.04, 0.07, 0.3, 0.12, '#1a1b1e').box(0, -0.56, -0.07, 0.06, 0.08, 0.13, '#2a2b2e');
+    if (look) gunParts(g, look);
     return g;
   });
-  mk(arm(false), armL); mk(arm(!!o.gun), armR);
+  mk(arm(''), armL);
+  const armRMesh = mk(arm(o.gun ? 'pistol' : ''), armR);
   // Umriss: zuerst gezeichnet (renderOrder 1), nur wo eine Wand o. Ä. davor ist (GreaterDepth);
   // danach die Figur selbst (renderOrder 2). So sieht man verdeckte Figuren als Umriss.
   const ghosts = [];
@@ -1814,9 +2048,12 @@ function makeHuman(o) {
       const g = new THREE.Mesh(c.geometry, gm);
       g.renderOrder = 1;
       c.parent.add(g); ghosts.push(g);
+      if (c === armRMesh) c.userData.ghost = g;
     }
   }
-  return { root, body, legL, legR, armL, armR, ghosts, phase: Math.random() * 10, bar: null };
+  // Waffe in der Hand tauschen
+  const setGun = look => { armRMesh.geometry = arm(look); if (armRMesh.userData.ghost) armRMesh.userData.ghost.geometry = armRMesh.geometry; };
+  return { root, body, legL, legR, armL, armR, ghosts, setGun, look: o.gun ? 'pistol' : '', phase: Math.random() * 10, bar: null };
 }
 const Z_SKIN = ['#8fa37a', '#9aa889', '#7d8f6c', '#a3a58a', '#8c9b84'];
 const Z_SHIRT = ['#6b4b3e', '#3e5468', '#5a5a5a', '#7a3b3b', '#4f6a4a', '#8a7a5a', '#2f3b52', '#9a9a8a', '#5e4a6e'];
@@ -2042,29 +2279,36 @@ function r3BuildLevel(L) {
   grp.add(eg);
   R3.exitObj = { g: eg, door, bar, sign, open: 0 };
 
-  // Beute
-  for (const l of G.loot) {
-    const o = new THREE.Group();
-    if (l.type === 'ammo') {
-      const g2 = new GB(); g2.box(0, 0.09, 0, 0.36, 0.18, 0.24, '#4b5a2f', PR.float(0, 3), '#6b7a3f'); g2.box(0, 0.185, 0, 0.2, 0.01, 0.1, '#d9b23a');
-      o.add(new THREE.Mesh(g2.build(), visMat(new THREE.MeshLambertMaterial({ vertexColors: true }))));
-      o.add(glowAt('#ffb84a', 0.9, 0.5, 0.2));
-    } else if (l.type === 'bandage') {
-      const g2 = new GB(); g2.box(0, 0.06, 0, 0.32, 0.12, 0.24, '#eeeeee'); g2.box(0, 0.125, 0, 0.18, 0.01, 0.05, '#d02020').box(0, 0.125, 0, 0.05, 0.01, 0.16, '#d02020');
-      o.add(new THREE.Mesh(g2.build(), visMat(new THREE.MeshLambertMaterial({ vertexColors: true }))));
-      o.add(glowAt('#ff6060', 0.9, 0.5, 0.2));
-    } else {
-      const card = new THREE.Mesh(gBox(0.32, 0.02, 0.2), matB('#ffd21a'));
-      card.position.y = 0.5; o.add(card); o.userData.card = card;
-      const stripe = new THREE.Mesh(gBox(0.33, 0.025, 0.05), matB('#222')); stripe.position.set(0, 0.5, 0.04); o.add(stripe); o.userData.stripe = stripe;
-      o.add(glowAt('#ffd21a', 1.6, 0.9, 0.5));
-    }
-    o.position.set(l.x, 0, l.y);
-    grp.add(o);
-    R3.lootObj.set(l.id, o);
-  }
+  for (const l of G.loot) makeLootObj(l);
   // Kamera sofort auf den Spieler
   R3.cam.x = G.p.x; R3.cam.z = G.p.y; R3.cam.lx = 0; R3.cam.lz = 0;
+}
+
+function makeLootObj(l) {
+  const o = new THREE.Group();
+  if (l.type === 'ammo') {
+    const kind = l.ammo || 'p', body = { p: '#4b5a2f', s: '#7a2a20', r: '#3a4a5a' }[kind], top = { p: '#6b7a3f', s: '#9a3a2c', r: '#55677a' }[kind];
+    const g2 = new GB(); g2.box(0, 0.09, 0, 0.36, 0.18, 0.24, body, Math.random() * 3, top); g2.box(0, 0.185, 0, 0.2, 0.01, 0.1, '#d9b23a');
+    o.add(new THREE.Mesh(g2.build(), new THREE.MeshLambertMaterial({ vertexColors: true })));
+    o.add(glowAt('#ffb84a', 0.9, 0.5, 0.2));
+  } else if (l.type === 'bandage') {
+    const g2 = new GB(); g2.box(0, 0.06, 0, 0.32, 0.12, 0.24, '#eeeeee'); g2.box(0, 0.125, 0, 0.18, 0.01, 0.05, '#d02020').box(0, 0.125, 0, 0.05, 0.01, 0.16, '#d02020');
+    o.add(new THREE.Mesh(g2.build(), new THREE.MeshLambertMaterial({ vertexColors: true })));
+    o.add(glowAt('#ff6060', 0.9, 0.5, 0.2));
+  } else if (l.type === 'weapon') {
+    const gm = new THREE.Mesh(floorGunGeo(WEAPONS[l.weapon].look), new THREE.MeshLambertMaterial({ vertexColors: true, emissive: '#1a2430' }));
+    gm.rotation.y = Math.random() * TAU; o.add(gm); o.userData.gun = gm;
+    o.add(glowAt('#8fd0ff', 1.5, 0.7, 0.15));
+  } else {
+    const card = new THREE.Mesh(gBox(0.32, 0.02, 0.2), matB('#ffd21a'));
+    card.position.y = 0.5; o.add(card); o.userData.card = card;
+    const stripe = new THREE.Mesh(gBox(0.33, 0.025, 0.05), matB('#222')); stripe.position.set(0, 0.5, 0.04); o.add(stripe); o.userData.stripe = stripe;
+    o.add(glowAt('#ffd21a', 1.6, 0.9, 0.5));
+  }
+  o.position.set(l.x, 0, l.y);
+  R3.levelGroup.add(o);
+  R3.lootObj.set(l.id, o);
+  return o;
 }
 
 /* ---------- Effekte aus Spielereignissen ---------- */
@@ -2094,6 +2338,8 @@ function r3Event(e) {
       tr.m.visible = true; tr.t = 0.07; tr.m.material.opacity = 0.9;
       R3.flashT = 0.06; R3.shake = Math.max(R3.shake, 0.07);
       R3.flashSprite.position.set(e.x, 1.33, e.y);
+      R3.flashSprite.scale.setScalar({ shotgun: 2.0, sniper: 1.9, magnum: 1.6, rifle: 1.5, silenced: 0.5 }[e.snd] || 1.2);
+      if (e.snd === 'shotgun' || e.snd === 'sniper') R3.shake = Math.max(R3.shake, 0.16);
       if (e.wall) burst(e.ex, 1.3, e.ey, 5, '#ffd27a', 2.5, 2);
       break;
     }
@@ -2151,6 +2397,8 @@ function r3Frame(dt, mode) {
   // Spieler
   const pm = R3.player, spd = Math.hypot(p.vx, p.vy);
   pm.root.position.set(p.x, 0, p.y);
+  const look = curW().look;
+  if (pm.look !== look) { pm.look = look; pm.setGun(look); }
   pm.root.rotation.y = Math.atan2(Math.cos(p.ang), Math.sin(p.ang));
   animHuman(pm, spd, dt, 0.7);
   const aimPose = true;   // Waffe immer im Anschlag
@@ -2185,9 +2433,10 @@ function r3Frame(dt, mode) {
 
   // Beute
   for (const l of G.loot) {
-    const o = R3.lootObj.get(l.id);
-    if (!o) continue;
+    let o = R3.lootObj.get(l.id);
+    if (!o) { if (l.taken) continue; o = makeLootObj(l); }
     o.visible = !l.taken && simCanSee(l.x, l.y);
+    if (o.userData.gun) o.userData.gun.position.y = (G.p.nearWeapon === l ? 0.05 + Math.sin(t * 5) * 0.03 : 0);
     if (o.userData.card) { o.userData.card.rotation.y = t * 2; o.userData.stripe.rotation.y = t * 2; o.userData.card.position.y = o.userData.stripe.position.y = 0.5 + Math.sin(t * 3) * 0.08; }
   }
 
@@ -2295,6 +2544,7 @@ function r3Frame(dt, mode) {
    Oberfläche: HUD, Minikarte, Meldungen, Menüs
    ========================================================= */
 const $ = id => document.getElementById(id);
+const TOUCH_DEVICE = window.matchMedia && matchMedia('(pointer: coarse)').matches;
 const UI = { last: {}, bannerT: 0, texts: [], hurt: 0 };
 
 function uiSet(id, key, val, fn) {
@@ -2310,9 +2560,24 @@ function uiHud(dt) {
   const hp = Math.max(0, Math.round(p.hp));
   uiSet('hpfill', 'hp', hp, (e, v) => { e.style.width = v + '%'; e.style.background = v > 50 ? '#4fc65a' : v > 25 ? '#e0a030' : '#e04040'; });
   uiSet('hptxt', 'hpt', hp, (e, v) => e.textContent = v);
-  uiSet('ammo', 'ammo', `${p.mag}/${p.reserve}`, (e, v) => e.innerHTML = `<b>${p.mag}</b><small>/${p.reserve}</small>`);
+  const W = curW(), slot = curSlot(), res = p.ammo[W.ammo];
+  uiSet('ammo', 'ammo', `${slot.mag}/${res}`, (e, v) => e.innerHTML = `<b>${slot.mag}</b><small>/${res}</small>`);
+  uiSet('wName', 'wname', W.name, (e, v) => e.textContent = v);
   uiSet('bReload', 'rl', p.reloadT > 0 ? 1 : 0, (e, v) => e.classList.toggle('busy', !!v));
-  uiSet('bReload', 'rlw', p.mag === 0 && p.reloadT <= 0 ? 1 : 0, (e, v) => e.classList.toggle('warn', !!v));
+  uiSet('bReload', 'rlw', slot.mag === 0 && p.reloadT <= 0 ? 1 : 0, (e, v) => e.classList.toggle('warn', !!v));
+  // zweite Waffe zum Wechseln
+  const other = p.slots[1 - p.cur];
+  uiSet('bSwap', 'swap', other ? WEAPONS[other.id].name : '', (e, v) => { e.classList.toggle('hidden', !v); e.querySelector('span').textContent = v; });
+  // Waffe auf dem Boden: Aufheben-Knopf mit Vergleich
+  const nw = p.nearWeapon;
+  uiSet('bPick', 'pick', nw ? nw.weapon + nw.id : '', (e, v) => {
+    e.classList.toggle('hidden', !v);
+    if (!nw) return;
+    const w = WEAPONS[nw.weapon], dmg = w.pellets > 1 ? `${w.pellets}×${w.dmg}` : w.dmg;
+    const swapOut = p.slots[WCLASS[w.cls].slot];
+    e.innerHTML = `<b>${TOUCH_DEVICE ? '' : '[E] '}Aufheben: ${w.name}</b><small>${WCLASS[w.cls].name} · Schaden ${dmg} · Magazin ${w.mag} · ${AMMO[w.ammo].short}` +
+      (swapOut ? `<br>legt ${WEAPONS[swapOut.id].name} ab` : '') + '</small>';
+  });
   uiSet('bandN', 'band', p.bandages, (e, v) => e.textContent = v);
   uiSet('bHeal', 'bandOff', p.bandages > 0 ? 0 : 1, (e, v) => e.classList.toggle('off', !!v));
   uiSet('keyIc', 'key', p.hasKey ? 1 : 0, (e, v) => e.classList.toggle('on', !!v));
@@ -2321,7 +2586,7 @@ function uiHud(dt) {
   const low = p.hp < 30 && !p.dead ? 0.25 + 0.15 * Math.sin(performance.now() / 180) : 0;
   uiSet('vignette', 'vig', Math.min(1, UI.hurt + low).toFixed(2), (e, v) => e.style.opacity = v);
   // Nachlade-Ring
-  const rf = p.reloadT > 0 ? 1 - p.reloadT / PISTOL.reload : 0;
+  const rf = p.reloadT > 0 ? 1 - p.reloadT / curW().reload : 0;
   uiSet('reloadRing', 'ring', Math.round(rf * 40), (e, v) => e.style.setProperty('--p', (v / 40 * 100) + '%'));
   uiTexts(dt);
   if (UI.bannerT > 0) { UI.bannerT -= dt; if (UI.bannerT <= 0) $('banner').classList.remove('on'); }
@@ -2431,7 +2696,7 @@ function buildInput(edges) {
     if (gp) { const dx = gp.x - G.p.x, dy = gp.y - G.p.y, d = Math.hypot(dx, dy); if (d > 0.3) aim = [dx / d, dy / d]; }
     fire = IN.mouse.down || !!IN.keys[' '];
   }
-  return { mx: w[0], my: w[1], aim, aimSoft: soft, fire, reload: edges.reload, heal: edges.heal };
+  return { mx: w[0], my: w[1], aim, aimSoft: soft, fire, reload: edges.reload, heal: edges.heal, swap: edges.swap, pickup: edges.pickup };
 }
 
 function handleEvent(e) {
@@ -2439,9 +2704,11 @@ function handleEvent(e) {
   const near = (x, y, r = 16) => clamp(1 - Math.hypot(x - p.x, y - p.y) / r, 0, 1);
   r3Event(e);
   switch (e.t) {
-    case 'shot': sfx('shot'); break;
+    case 'shot': if (e.first) sfx('shot_' + e.snd); break;
     case 'empty': sfx('empty'); uiBanner('Keine Munition!', '', 1.2); break;
     case 'reload': sfx('reload'); break;
+    case 'swap': sfx('swap'); uiFloat(p.x, p.y, 2.2, WEAPONS[e.w].name, '#cfe3ff'); break;
+    case 'noSwap': uiBanner('Keine zweite Waffe – such eine im Level', '', 1.6); break;
     case 'reloadDone': sfx('reloadDone'); break;
     case 'hit': sfx(e.head ? 'head' : 'hit', 0.9); if (e.head) uiFloat(e.x, e.y, 2.1, 'Kopfschuss!', '#ffd24a'); break;
     case 'kill': sfx('kill', 0.8); break;
@@ -2450,7 +2717,8 @@ function handleEvent(e) {
     case 'groan': sfx(e.z.type === 'brute' ? 'brute' : 'groan', near(e.z.x, e.z.y, 14) * 0.8); break;
     case 'rise': sfx('rise', near(e.z.x, e.z.y)); break;
     case 'pickup':
-      if (e.kind === 'ammo') { sfx('ammo'); uiFloat(e.x, e.y, 0.8, `+${e.n} Munition`, '#ffc060'); }
+      if (e.kind === 'ammo') { sfx('ammo'); uiFloat(e.x, e.y, 0.8, `+${e.n} ${AMMO[e.ammo].short}`, '#ffc060'); }
+      else if (e.kind === 'weapon') { sfx('swap'); uiBanner(`<b>${WEAPONS[e.w].name}</b><br><span>${WCLASS[WEAPONS[e.w].cls].name}</span>`, 'info', 1.8); }
       else if (e.kind === 'bandage') { sfx('pickup'); uiFloat(e.x, e.y, 0.8, '+1 Verband', '#ff8a8a'); }
       else { sfx('key'); }
       break;
@@ -2479,7 +2747,7 @@ function levelWon() {
     <span>Kopfschüsse</span><b>${s.heads}</b>
     <span>Schaden erlitten</span><b>${Math.round(s.dmgTaken)}</b>`;
   $('winTitle').textContent = `Level ${r.level} geschafft!`;
-  r.carry = { hp: Math.min(p.maxHp, Math.round(p.hp) + 25), mag: p.mag, reserve: p.reserve, bandages: p.bandages };
+  r.carry = simCarry(); r.carry.hp = Math.min(p.maxHp, Math.round(p.hp) + 25);
   r.level++;
   $('winNext').textContent = `+25 Leben · weiter in Level ${r.level}`;
   saveRun(); setBest(r.level - 1);
@@ -2537,6 +2805,8 @@ function boot() {
   const hold = (id, fn) => $(id).addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); auInit(); fn(); });
   hold('bReload', () => IN.reload = true);
   hold('bHeal', () => IN.heal = true);
+  hold('bSwap', () => IN.swap = true);
+  hold('bPick', () => IN.pickup = true);
   window.addEventListener('resize', r3Resize);
   window.addEventListener('orientationchange', () => setTimeout(r3Resize, 300));
   document.addEventListener('visibilitychange', () => { if (document.hidden) pause(true); });

@@ -73,7 +73,7 @@ function buildInput(edges) {
     if (gp) { const dx = gp.x - G.p.x, dy = gp.y - G.p.y, d = Math.hypot(dx, dy); if (d > 0.3) aim = [dx / d, dy / d]; }
     fire = IN.mouse.down || !!IN.keys[' '];
   }
-  return { mx: w[0], my: w[1], aim, aimSoft: soft, fire, reload: edges.reload, heal: edges.heal };
+  return { mx: w[0], my: w[1], aim, aimSoft: soft, fire, reload: edges.reload, heal: edges.heal, swap: edges.swap, pickup: edges.pickup };
 }
 
 function handleEvent(e) {
@@ -81,9 +81,11 @@ function handleEvent(e) {
   const near = (x, y, r = 16) => clamp(1 - Math.hypot(x - p.x, y - p.y) / r, 0, 1);
   r3Event(e);
   switch (e.t) {
-    case 'shot': sfx('shot'); break;
+    case 'shot': if (e.first) sfx('shot_' + e.snd); break;
     case 'empty': sfx('empty'); uiBanner('Keine Munition!', '', 1.2); break;
     case 'reload': sfx('reload'); break;
+    case 'swap': sfx('swap'); uiFloat(p.x, p.y, 2.2, WEAPONS[e.w].name, '#cfe3ff'); break;
+    case 'noSwap': uiBanner('Keine zweite Waffe – such eine im Level', '', 1.6); break;
     case 'reloadDone': sfx('reloadDone'); break;
     case 'hit': sfx(e.head ? 'head' : 'hit', 0.9); if (e.head) uiFloat(e.x, e.y, 2.1, 'Kopfschuss!', '#ffd24a'); break;
     case 'kill': sfx('kill', 0.8); break;
@@ -92,7 +94,8 @@ function handleEvent(e) {
     case 'groan': sfx(e.z.type === 'brute' ? 'brute' : 'groan', near(e.z.x, e.z.y, 14) * 0.8); break;
     case 'rise': sfx('rise', near(e.z.x, e.z.y)); break;
     case 'pickup':
-      if (e.kind === 'ammo') { sfx('ammo'); uiFloat(e.x, e.y, 0.8, `+${e.n} Munition`, '#ffc060'); }
+      if (e.kind === 'ammo') { sfx('ammo'); uiFloat(e.x, e.y, 0.8, `+${e.n} ${AMMO[e.ammo].short}`, '#ffc060'); }
+      else if (e.kind === 'weapon') { sfx('swap'); uiBanner(`<b>${WEAPONS[e.w].name}</b><br><span>${WCLASS[WEAPONS[e.w].cls].name}</span>`, 'info', 1.8); }
       else if (e.kind === 'bandage') { sfx('pickup'); uiFloat(e.x, e.y, 0.8, '+1 Verband', '#ff8a8a'); }
       else { sfx('key'); }
       break;
@@ -121,7 +124,7 @@ function levelWon() {
     <span>Kopfschüsse</span><b>${s.heads}</b>
     <span>Schaden erlitten</span><b>${Math.round(s.dmgTaken)}</b>`;
   $('winTitle').textContent = `Level ${r.level} geschafft!`;
-  r.carry = { hp: Math.min(p.maxHp, Math.round(p.hp) + 25), mag: p.mag, reserve: p.reserve, bandages: p.bandages };
+  r.carry = simCarry(); r.carry.hp = Math.min(p.maxHp, Math.round(p.hp) + 25);
   r.level++;
   $('winNext').textContent = `+25 Leben · weiter in Level ${r.level}`;
   saveRun(); setBest(r.level - 1);
@@ -179,6 +182,8 @@ function boot() {
   const hold = (id, fn) => $(id).addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); auInit(); fn(); });
   hold('bReload', () => IN.reload = true);
   hold('bHeal', () => IN.heal = true);
+  hold('bSwap', () => IN.swap = true);
+  hold('bPick', () => IN.pickup = true);
   window.addEventListener('resize', r3Resize);
   window.addEventListener('orientationchange', () => setTimeout(r3Resize, 300));
   document.addEventListener('visibilitychange', () => { if (document.hidden) pause(true); });

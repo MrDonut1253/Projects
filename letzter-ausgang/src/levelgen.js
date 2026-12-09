@@ -366,15 +366,34 @@ function generateLevel(seed, levelNo) {
   loot.push({ type: 'key', x: key.x + 0.5, y: key.y + 0.5, n: 1 });
   used[idx(key.x, key.y)] = 1;
   const lootRooms = rooms.filter(r => r !== startRoom).map(r => [r, r.area * ROOM_KINDS[r.kind].loot]);
+  // Munition: Menge in "Pistolenschuss-Äquivalenten", verteilt auf die drei Sorten
   const ammoTotal = Math.round(zCount * 2.7 + 14);
+  const ammoMix = levelNo === 1 ? [['p', 70], ['s', 30]] : [['p', 50], ['s', 25], ['r', 25]];
+  const AMMO_WORTH = { p: 1, s: 2.2, r: 1.6 };       // ein Schrot-/Gewehrschuss zählt mehr
   let ammoLeft = ammoTotal;
   while (ammoLeft > 0) {
     const [rm] = R.weighted(lootRooms);
     const c = randomCellIn(rm);
     if (!c) { ammoLeft -= 4; continue; }
-    const n = Math.min(ammoLeft, R.int(6, 12));
-    loot.push({ type: 'ammo', x: c.x + 0.5, y: c.y + 0.5, n });
-    used[c.i] = 1; ammoLeft -= n;
+    const kind = R.weighted(ammoMix)[0], pk = AMMO[kind].pick;
+    const n = R.int(pk[0], pk[1]);
+    loot.push({ type: 'ammo', ammo: kind, x: c.x + 0.5, y: c.y + 0.5, n });
+    used[c.i] = 1; ammoLeft -= n * AMMO_WORTH[kind];
+  }
+  // Waffen: weiter weg vom Start, mit passender Munition daneben
+  const nWeapons = 1 + (levelNo >= 3 ? 1 : 0) + (levelNo >= 7 ? 1 : 0);
+  const farRooms = lootRooms.filter(([r]) => distS[idx(Math.floor(r.cx), Math.floor(r.cy))] >= 8 || r.kind !== 'flur');
+  let lastW = null;
+  for (let k = 0; k < nWeapons; k++) {
+    const [rm] = R.weighted(farRooms.length ? farRooms : lootRooms);
+    const c = randomCellIn(rm);
+    if (!c) continue;
+    const id = pickWeaponDrop(R, levelNo, lastW); lastW = id;
+    const w = WEAPONS[id];
+    loot.push({ type: 'weapon', weapon: id, x: c.x + 0.5, y: c.y + 0.5, n: w.mag });
+    used[c.i] = 1;
+    const c2 = randomCellIn(rm);
+    if (c2) { const pk = AMMO[w.ammo].pick; loot.push({ type: 'ammo', ammo: w.ammo, x: c2.x + 0.5, y: c2.y + 0.5, n: R.int(pk[0], pk[1]) }); used[c2.i] = 1; }
   }
   const bandages = R.int(1, 2) + (levelNo >= 3 ? 1 : 0) + (levelNo >= 6 ? 1 : 0);
   for (let k = 0; k < bandages; k++) {

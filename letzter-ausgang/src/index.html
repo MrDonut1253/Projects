@@ -48,7 +48,17 @@
   #bHeal { width: 66px; height: 66px; font-size: 24px; }
   #bHeal.off { opacity: .35; }
   #bandN { position: absolute; right: -2px; bottom: -2px; background: #d03030; border-radius: 10px; font-size: 13px; padding: 1px 6px; }
-  #ammo b { font-size: 28px; }
+  #ammo b { font-size: 26px; }
+  #wName { font-size: 10px; font-weight: 700; opacity: .8; max-width: 80px; line-height: 1.05; text-align: center; margin-bottom: 1px; }
+  #bReload { width: 92px; height: 92px; }
+  #bSwap { width: 70px; height: 70px; font-size: 20px; }
+  #bSwap span { font-size: 9px; font-weight: 700; opacity: .85; max-width: 64px; line-height: 1.05; text-align: center; }
+  #bPick {
+    position: absolute; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 70px); transform: translateX(-50%);
+    background: rgba(25, 60, 95, .88); border: 2px solid rgba(140, 200, 255, .6); color: #fff; border-radius: 16px;
+    padding: 10px 22px; font: inherit; display: flex; flex-direction: column; gap: 3px; align-items: center; text-align: center;
+  }
+  #bPick b { font-size: 18px; } #bPick small { font-size: 12px; opacity: .85; }
   #ammo small { font-size: 15px; opacity: .7; }
   #bReload .lbl { font-size: 11px; opacity: .75; letter-spacing: .5px; margin-top: -2px; }
   #bReload.warn { border-color: #ff5a3a; animation: pulse .5s infinite alternate; }
@@ -117,8 +127,10 @@
   </div>
   <div id="rightBtns">
     <button class="rbtn" id="bHeal">🩹<span id="bandN">1</span></button>
-    <button class="rbtn" id="bReload"><div id="reloadRing"></div><div id="ammo"></div><div class="lbl">NACHLADEN</div></button>
+    <button class="rbtn hidden" id="bSwap">🔁<span></span></button>
+    <button class="rbtn" id="bReload"><div id="reloadRing"></div><div id="wName"></div><div id="ammo"></div><div class="lbl">NACHLADEN</div></button>
   </div>
+  <button id="bPick" class="hidden"></button>
   <div id="touchHint"><span>◀ links ziehen: laufen</span><span>rechts ziehen: zielen · loslassen: Schuss ▶</span></div>
 </div>
 <div id="banner"></div>
@@ -136,7 +148,7 @@
     Jedes Level wird neu erzeugt. Finde die <b>🔑 Schlüsselkarte</b>, dann geht der Alarm los und der <b>Ausgang</b> öffnet sich.<br>
     Du siehst nur, was vor dir liegt. Schüsse locken Zombies an.<br><br>
     <b>iPad:</b> links ziehen = laufen · rechts ziehen = zielen, loslassen = Schuss (zurück zur Mitte = abbrechen, kurz tippen = Schuss geradeaus) · stillstehen beim Zielen = ruhige Hand<br>
-    <b>PC:</b> WASD laufen · Maus zielen · Klick schießen · R nachladen · Q Verband · Esc Pause
+    <b>PC:</b> WASD laufen · Maus zielen · Klick schießen · R nachladen · X/Mausrad Waffe wechseln · E aufheben · Q Verband · Esc Pause
   </div>
 </div>
 

@@ -307,6 +307,31 @@ const PROP_BUILD = {
 /* ---------- Figuren ---------- */
 const GEO = {}, GHOST_MATS = {};
 const gBox = (x, y, z) => { const k = x + ',' + y + ',' + z; return GEO[k] || (GEO[k] = new THREE.BoxGeometry(x, y, z)); };
+// Waffen im Arm-Koordinatensystem: Lauf entlang -y (beim Zielen nach vorne), +z = oben
+function gunParts(g, look) {
+  const blk = '#1a1b1e', dk = '#2a2b2e', wood = '#6b4423';
+  switch (look) {
+    case 'magnum': g.box(0, -0.74, 0.05, 0.07, 0.4, 0.09, '#8d9096').box(0, -0.6, 0.05, 0.11, 0.12, 0.12, '#6b6e73').box(0, -0.55, -0.07, 0.06, 0.08, 0.13, '#5a3a22'); break;
+    case 'shotgun': g.box(0, -0.68, 0.03, 0.08, 0.28, 0.12, '#222').box(0, -1.05, 0.06, 0.05, 0.56, 0.05, '#2a2a2c').box(0, -0.95, -0.01, 0.07, 0.2, 0.07, wood).box(0, -0.48, -0.03, 0.07, 0.22, 0.11, wood); break;
+    case 'double': g.box(-0.026, -1.0, 0.05, 0.045, 0.6, 0.045, '#2a2a2c').box(0.026, -1.0, 0.05, 0.045, 0.6, 0.045, '#2a2a2c').box(0, -0.68, 0.02, 0.09, 0.22, 0.11, '#3a3a3c').box(0, -0.85, -0.01, 0.08, 0.16, 0.06, wood).box(0, -0.48, -0.03, 0.07, 0.24, 0.11, wood); break;
+    case 'smg': g.box(0, -0.72, 0.04, 0.08, 0.34, 0.13, '#26272b').box(0, -0.68, -0.11, 0.05, 0.07, 0.18, dk).box(0, -0.93, 0.06, 0.04, 0.12, 0.04, blk); break;
+    case 'smgsd': g.box(0, -0.72, 0.04, 0.08, 0.34, 0.13, '#26272b').box(0, -0.68, -0.11, 0.05, 0.07, 0.18, dk).box(0, -1.07, 0.06, 0.065, 0.36, 0.065, '#3a3b3f'); break;
+    case 'rifle': g.box(0, -0.76, 0.04, 0.08, 0.46, 0.13, '#2d3027').box(0, -0.68, -0.13, 0.05, 0.09, 0.2, '#1f2020').box(0, -1.13, 0.06, 0.04, 0.3, 0.04, blk).box(0, -0.45, 0.02, 0.07, 0.2, 0.12, '#2d3027').box(0, -0.8, 0.13, 0.03, 0.12, 0.04, blk); break;
+    case 'sniper': g.box(0, -0.8, 0.03, 0.07, 0.62, 0.11, '#5a3f26').box(0, -1.28, 0.06, 0.04, 0.36, 0.04, '#222').box(0, -0.82, 0.16, 0.06, 0.32, 0.06, '#111').box(0, -0.68, 0.11, 0.03, 0.05, 0.06, '#111'); break;
+    default: g.box(0, -0.66, 0.04, 0.07, 0.3, 0.12, blk).box(0, -0.56, -0.07, 0.06, 0.08, 0.13, dk);
+  }
+  return g;
+}
+// Waffe am Boden (liegend)
+function floorGunGeo(look) {
+  return GEO['floor-' + look] || (GEO['floor-' + look] = (() => {
+    const g = gunParts(new GB(), look).build();
+    g.rotateX(-Math.PI / 2); g.computeBoundingBox();
+    const b = g.boundingBox;
+    g.translate(-(b.min.x + b.max.x) / 2, -b.min.y + 0.01, -(b.min.z + b.max.z) / 2);
+    return g;
+  })());
+}
 let HUMAN_MAT = null, EYE_MAT = null;
 const HGEO = {};
 // baut ein Teil einmal und verwendet es für gleich aussehende Figuren wieder
@@ -339,12 +364,13 @@ function makeHuman(o) {
   const legL = pivot(-0.12 * w, 0.82, 0), legR = pivot(0.12 * w, 0.82, 0);
   mk(legGeo, legL); mk(legGeo, legR);
   const armL = pivot(-0.33 * w, 1.38, 0), armR = pivot(0.33 * w, 1.38, 0);
-  const arm = gun => hPart(['a', o.shirt, o.skin, gun].join(), g => {
+  const arm = look => hPart(['a', o.shirt, o.skin, look].join(), g => {
     g.box(0, -0.14, 0, 0.15, 0.32, 0.17, o.shirt).box(0, -0.43, 0, 0.13, 0.3, 0.14, o.skin);
-    if (gun) g.box(0, -0.66, 0.04, 0.07, 0.3, 0.12, '#1a1b1e').box(0, -0.56, -0.07, 0.06, 0.08, 0.13, '#2a2b2e');
+    if (look) gunParts(g, look);
     return g;
   });
-  mk(arm(false), armL); mk(arm(!!o.gun), armR);
+  mk(arm(''), armL);
+  const armRMesh = mk(arm(o.gun ? 'pistol' : ''), armR);
   // Umriss: zuerst gezeichnet (renderOrder 1), nur wo eine Wand o. Ä. davor ist (GreaterDepth);
   // danach die Figur selbst (renderOrder 2). So sieht man verdeckte Figuren als Umriss.
   const ghosts = [];
@@ -356,9 +382,12 @@ function makeHuman(o) {
       const g = new THREE.Mesh(c.geometry, gm);
       g.renderOrder = 1;
       c.parent.add(g); ghosts.push(g);
+      if (c === armRMesh) c.userData.ghost = g;
     }
   }
-  return { root, body, legL, legR, armL, armR, ghosts, phase: Math.random() * 10, bar: null };
+  // Waffe in der Hand tauschen
+  const setGun = look => { armRMesh.geometry = arm(look); if (armRMesh.userData.ghost) armRMesh.userData.ghost.geometry = armRMesh.geometry; };
+  return { root, body, legL, legR, armL, armR, ghosts, setGun, look: o.gun ? 'pistol' : '', phase: Math.random() * 10, bar: null };
 }
 const Z_SKIN = ['#8fa37a', '#9aa889', '#7d8f6c', '#a3a58a', '#8c9b84'];
 const Z_SHIRT = ['#6b4b3e', '#3e5468', '#5a5a5a', '#7a3b3b', '#4f6a4a', '#8a7a5a', '#2f3b52', '#9a9a8a', '#5e4a6e'];
@@ -584,29 +613,36 @@ function r3BuildLevel(L) {
   grp.add(eg);
   R3.exitObj = { g: eg, door, bar, sign, open: 0 };
 
-  // Beute
-  for (const l of G.loot) {
-    const o = new THREE.Group();
-    if (l.type === 'ammo') {
-      const g2 = new GB(); g2.box(0, 0.09, 0, 0.36, 0.18, 0.24, '#4b5a2f', PR.float(0, 3), '#6b7a3f'); g2.box(0, 0.185, 0, 0.2, 0.01, 0.1, '#d9b23a');
-      o.add(new THREE.Mesh(g2.build(), visMat(new THREE.MeshLambertMaterial({ vertexColors: true }))));
-      o.add(glowAt('#ffb84a', 0.9, 0.5, 0.2));
-    } else if (l.type === 'bandage') {
-      const g2 = new GB(); g2.box(0, 0.06, 0, 0.32, 0.12, 0.24, '#eeeeee'); g2.box(0, 0.125, 0, 0.18, 0.01, 0.05, '#d02020').box(0, 0.125, 0, 0.05, 0.01, 0.16, '#d02020');
-      o.add(new THREE.Mesh(g2.build(), visMat(new THREE.MeshLambertMaterial({ vertexColors: true }))));
-      o.add(glowAt('#ff6060', 0.9, 0.5, 0.2));
-    } else {
-      const card = new THREE.Mesh(gBox(0.32, 0.02, 0.2), matB('#ffd21a'));
-      card.position.y = 0.5; o.add(card); o.userData.card = card;
-      const stripe = new THREE.Mesh(gBox(0.33, 0.025, 0.05), matB('#222')); stripe.position.set(0, 0.5, 0.04); o.add(stripe); o.userData.stripe = stripe;
-      o.add(glowAt('#ffd21a', 1.6, 0.9, 0.5));
-    }
-    o.position.set(l.x, 0, l.y);
-    grp.add(o);
-    R3.lootObj.set(l.id, o);
-  }
+  for (const l of G.loot) makeLootObj(l);
   // Kamera sofort auf den Spieler
   R3.cam.x = G.p.x; R3.cam.z = G.p.y; R3.cam.lx = 0; R3.cam.lz = 0;
+}
+
+function makeLootObj(l) {
+  const o = new THREE.Group();
+  if (l.type === 'ammo') {
+    const kind = l.ammo || 'p', body = { p: '#4b5a2f', s: '#7a2a20', r: '#3a4a5a' }[kind], top = { p: '#6b7a3f', s: '#9a3a2c', r: '#55677a' }[kind];
+    const g2 = new GB(); g2.box(0, 0.09, 0, 0.36, 0.18, 0.24, body, Math.random() * 3, top); g2.box(0, 0.185, 0, 0.2, 0.01, 0.1, '#d9b23a');
+    o.add(new THREE.Mesh(g2.build(), new THREE.MeshLambertMaterial({ vertexColors: true })));
+    o.add(glowAt('#ffb84a', 0.9, 0.5, 0.2));
+  } else if (l.type === 'bandage') {
+    const g2 = new GB(); g2.box(0, 0.06, 0, 0.32, 0.12, 0.24, '#eeeeee'); g2.box(0, 0.125, 0, 0.18, 0.01, 0.05, '#d02020').box(0, 0.125, 0, 0.05, 0.01, 0.16, '#d02020');
+    o.add(new THREE.Mesh(g2.build(), new THREE.MeshLambertMaterial({ vertexColors: true })));
+    o.add(glowAt('#ff6060', 0.9, 0.5, 0.2));
+  } else if (l.type === 'weapon') {
+    const gm = new THREE.Mesh(floorGunGeo(WEAPONS[l.weapon].look), new THREE.MeshLambertMaterial({ vertexColors: true, emissive: '#1a2430' }));
+    gm.rotation.y = Math.random() * TAU; o.add(gm); o.userData.gun = gm;
+    o.add(glowAt('#8fd0ff', 1.5, 0.7, 0.15));
+  } else {
+    const card = new THREE.Mesh(gBox(0.32, 0.02, 0.2), matB('#ffd21a'));
+    card.position.y = 0.5; o.add(card); o.userData.card = card;
+    const stripe = new THREE.Mesh(gBox(0.33, 0.025, 0.05), matB('#222')); stripe.position.set(0, 0.5, 0.04); o.add(stripe); o.userData.stripe = stripe;
+    o.add(glowAt('#ffd21a', 1.6, 0.9, 0.5));
+  }
+  o.position.set(l.x, 0, l.y);
+  R3.levelGroup.add(o);
+  R3.lootObj.set(l.id, o);
+  return o;
 }
 
 /* ---------- Effekte aus Spielereignissen ---------- */
@@ -636,6 +672,8 @@ function r3Event(e) {
       tr.m.visible = true; tr.t = 0.07; tr.m.material.opacity = 0.9;
       R3.flashT = 0.06; R3.shake = Math.max(R3.shake, 0.07);
       R3.flashSprite.position.set(e.x, 1.33, e.y);
+      R3.flashSprite.scale.setScalar({ shotgun: 2.0, sniper: 1.9, magnum: 1.6, rifle: 1.5, silenced: 0.5 }[e.snd] || 1.2);
+      if (e.snd === 'shotgun' || e.snd === 'sniper') R3.shake = Math.max(R3.shake, 0.16);
       if (e.wall) burst(e.ex, 1.3, e.ey, 5, '#ffd27a', 2.5, 2);
       break;
     }
@@ -693,6 +731,8 @@ function r3Frame(dt, mode) {
   // Spieler
   const pm = R3.player, spd = Math.hypot(p.vx, p.vy);
   pm.root.position.set(p.x, 0, p.y);
+  const look = curW().look;
+  if (pm.look !== look) { pm.look = look; pm.setGun(look); }
   pm.root.rotation.y = Math.atan2(Math.cos(p.ang), Math.sin(p.ang));
   animHuman(pm, spd, dt, 0.7);
   const aimPose = true;   // Waffe immer im Anschlag
@@ -727,9 +767,10 @@ function r3Frame(dt, mode) {
 
   // Beute
   for (const l of G.loot) {
-    const o = R3.lootObj.get(l.id);
-    if (!o) continue;
+    let o = R3.lootObj.get(l.id);
+    if (!o) { if (l.taken) continue; o = makeLootObj(l); }
     o.visible = !l.taken && simCanSee(l.x, l.y);
+    if (o.userData.gun) o.userData.gun.position.y = (G.p.nearWeapon === l ? 0.05 + Math.sin(t * 5) * 0.03 : 0);
     if (o.userData.card) { o.userData.card.rotation.y = t * 2; o.userData.stripe.rotation.y = t * 2; o.userData.card.position.y = o.userData.stripe.position.y = 0.5 + Math.sin(t * 3) * 0.08; }
   }
 
