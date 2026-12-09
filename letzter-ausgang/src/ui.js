@@ -49,8 +49,7 @@ function uiHud(dt) {
   // Nachlade-Ring
   const rf = p.reloadT > 0 ? 1 - p.reloadT / curW().reload : 0;
   uiSet('reloadRing', 'ring', Math.round(rf * 40), (e, v) => e.style.setProperty('--p', (v / 40 * 100) + '%'));
-  UI.miniT = (UI.miniT || 0) - dt;
-  if (UI.miniT <= 0) { UI.miniT = 0.12; uiMinimap(); }
+  uiMinimap(dt);
   uiTexts(dt);
   if (UI.bannerT > 0) { UI.bannerT -= dt; if (UI.bannerT <= 0) $('banner').classList.remove('on'); }
 }
@@ -78,75 +77,95 @@ function uiTexts(dt) {
 function uiClearTexts() { for (const f of UI.texts) f.el.remove(); UI.texts.length = 0; }
 
 /* ---------- Minikarte im Bauplan-Stil ----------
-   Wände als feine Linien (Kanten zwischen Boden und Wand), Böden als eine
-   zusammenhängende Fläche, runder Ausschnitt mit weichem Rand. Nur Erkundetes. */
+   Wände als feine Linien, Böden als eine Fläche, runder Ausschnitt mit weichem Rand.
+   Schnell: Das Erkundete wird einmalig in zwei Hintergrundbilder (Boden, Wände)
+   gezeichnet und nur um neu entdeckte Zellen ergänzt. Pro Bild wird nur noch
+   dieses fertige Bild gedreht/verschoben – dadurch läuft die Karte flüssig mit. */
+const MAP_PX = 10;   // Pixel pro Meter in den Hintergrundbildern
 function uiMapBuild(L) {
-  const W = L.W, edges = [];                 // [x1, y1, x2, y2, Bodenzelle]
-  const floor = i => L.grid[i] !== C_WALL;
-  for (let y = 0; y < L.H; y++) for (let x = 0; x < L.W; x++) {
+  const W = L.W, H = L.H, floor = i => L.grid[i] !== C_WALL;
+  const cellEdges = new Map();                 // Bodenzelle -> Wandkanten [x1,y1,x2,y2]
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
     const i = y * W + x;
     if (!floor(i)) continue;
-    if (y === 0 || !floor(i - W)) edges.push([x, y, x + 1, y, i]);
-    if (y === L.H - 1 || !floor(i + W)) edges.push([x, y + 1, x + 1, y + 1, i]);
-    if (x === 0 || !floor(i - 1)) edges.push([x, y, x, y + 1, i]);
-    if (x === L.W - 1 || !floor(i + 1)) edges.push([x + 1, y, x + 1, y + 1, i]);
+    const e = [];
+    if (y === 0 || !floor(i - W)) e.push([x, y, x + 1, y]);
+    if (y === H - 1 || !floor(i + W)) e.push([x, y + 1, x + 1, y + 1]);
+    if (x === 0 || !floor(i - 1)) e.push([x, y, x, y + 1]);
+    if (x === W - 1 || !floor(i + 1)) e.push([x + 1, y, x + 1, y + 1]);
+    if (e.length) cellEdges.set(i, e);
   }
-  UI.map = { L, edges };
+  const mk = () => { const c = document.createElement('canvas'); c.width = W * MAP_PX; c.height = H * MAP_PX; return c; };
+  const floorC = mk(), wallC = mk();
+  const wx = wallC.getContext('2d');
+  wx.lineCap = 'round'; wx.lineJoin = 'round'; wx.strokeStyle = '#c4dbf2'; wx.lineWidth = 2.2;
+  // runde Maske für den weichen Rand und Hintergrund – einmal vorbereiten
+  const cv = $('mini'), S = cv.width, R = S / 2;
+  const fade = document.createElement('canvas'); fade.width = fade.height = S;
+  { const f = fade.getContext('2d'), g = f.createRadialGradient(R, R, R * 0.72, R, R, R);
+    g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(0,0,0,1)'); f.fillStyle = g; f.fillRect(0, 0, S, S); }
+  const bg = document.createElement('canvas'); bg.width = bg.height = S;
+  { const b = bg.getContext('2d'), g = b.createRadialGradient(R, R, R * 0.2, R, R, R);
+    g.addColorStop(0, 'rgba(10,16,26,0.78)'); g.addColorStop(1, 'rgba(10,16,26,0.35)');
+    b.beginPath(); b.arc(R, R, R - 3, 0, TAU); b.fillStyle = g; b.fill(); }
+  UI.map = { L, cellEdges, floorC, wallC, fx: floorC.getContext('2d'), wx, drawn: new Uint8Array(W * H), fade, bg, scanT: 0 };
 }
-function uiMinimap() {
+// neu entdeckte Zellen in die Hintergrundbilder eintragen
+function uiMapUpdate() {
+  const M = UI.map, L = M.L, seen = G.seen, P = MAP_PX;
+  M.fx.fillStyle = '#2c3f5c';
+  M.wx.beginPath();
+  let any = false;
+  for (let i = 0; i < seen.length; i++) {
+    if (!seen[i] || M.drawn[i] || L.grid[i] === C_WALL) continue;
+    M.drawn[i] = 1; any = true;
+    const x = i % L.W, y = (i / L.W) | 0;
+    M.fx.fillRect(x * P, y * P, P, P);
+    const e = M.cellEdges.get(i);
+    if (e) for (const q of e) { M.wx.moveTo(q[0] * P, q[1] * P); M.wx.lineTo(q[2] * P, q[3] * P); }
+  }
+  if (any) M.wx.stroke();
+}
+function uiMinimap(dt) {
   const cv = $('mini'), x = cv.getContext('2d'), L = G.L, p = G.p;
   if (!L || !p) return;
   if (!UI.map || UI.map.L !== L) uiMapBuild(L);
+  const M = UI.map;
+  M.scanT -= dt;
+  if (M.scanT <= 0) { M.scanT = 0.2; uiMapUpdate(); }
   const S = cv.width, R = S / 2, sc = S / 24;          // 24 m Ausschnitt
   x.setTransform(1, 0, 0, 1, 0, 0);
   x.clearRect(0, 0, S, S);
+  x.drawImage(M.bg, 0, 0);
   x.save();
   x.beginPath(); x.arc(R, R, R - 3, 0, TAU); x.clip();
-  const bg = x.createRadialGradient(R, R, R * 0.2, R, R, R);
-  bg.addColorStop(0, 'rgba(10,16,26,0.78)'); bg.addColorStop(1, 'rgba(10,16,26,0.35)');
-  x.fillStyle = bg; x.fillRect(0, 0, S, S);
   // Welt -> Karte (gleiche Drehung wie die Kamera)
   x.translate(R, R); x.rotate(R3.az); x.scale(sc, sc); x.translate(-p.x, -p.y);
-  const seen = G.seen, near = (i) => { const cx = i % L.W, cy = (i / L.W) | 0; return Math.abs(cx - p.x) < 24 && Math.abs(cy - p.y) < 24; };
-  // Böden: eine Fläche
-  x.beginPath();
-  for (let y = Math.max(0, Math.floor(p.y - 24)); y < Math.min(L.H, p.y + 24); y++) for (let xx = Math.max(0, Math.floor(p.x - 24)); xx < Math.min(L.W, p.x + 24); xx++) {
-    const i = y * L.W + xx;
-    if (seen[i] && L.grid[i] !== C_WALL) x.rect(xx - 0.02, y - 0.02, 1.04, 1.04);
-  }
-  x.fillStyle = 'rgba(120,150,190,0.22)'; x.fill();
-  // Wände: feine durchgehende Linien
-  x.beginPath();
-  for (const e of UI.map.edges) { if (!seen[e[4]] || !near(e[4])) continue; x.moveTo(e[0], e[1]); x.lineTo(e[2], e[3]); }
-  x.lineCap = 'round'; x.lineJoin = 'round';
-  x.strokeStyle = 'rgba(190,215,240,0.9)'; x.lineWidth = 0.22; x.stroke();
+  x.globalAlpha = 0.75; x.drawImage(M.floorC, 0, 0, L.W, L.H);
+  x.globalAlpha = 0.95; x.drawImage(M.wallC, 0, 0, L.W, L.H);
+  x.globalAlpha = 1;
   // Ausgang
-  const ex = L.exit, exSeen = seen[ex.iy * L.W + ex.ix];
+  const ex = L.exit, exSeen = G.seen[ex.iy * L.W + ex.ix];
   if (p.hasKey || exSeen) {
     x.fillStyle = p.hasKey ? '#36ef78' : '#e04a3a';
     x.beginPath(); x.arc(ex.x + 0.5, ex.y + 0.5, 0.8, 0, TAU); x.fill();
   }
   // Fundstücke
   for (const l of G.loot) {
-    if (l.taken || !l.seen) continue;
-    const col = { key: '#ffd21a', weapon: '#8fd0ff', knife: '#cfe8ff', ammo: '#e0a040', bandage: '#ff6a6a' }[l.type];
-    x.fillStyle = col; x.beginPath(); x.arc(l.x, l.y, l.type === 'key' ? 0.75 : 0.35, 0, TAU); x.fill();
+    if (l.taken || !l.seen || Math.abs(l.x - p.x) > 16 || Math.abs(l.y - p.y) > 16) continue;
+    x.fillStyle = { key: '#ffd21a', weapon: '#8fd0ff', knife: '#cfe8ff', ammo: '#e0a040', bandage: '#ff6a6a' }[l.type];
+    x.beginPath(); x.arc(l.x, l.y, l.type === 'key' ? 0.75 : 0.35, 0, TAU); x.fill();
   }
   // Spieler mit Sichtkegel
   x.translate(p.x, p.y); x.rotate(p.ang);
-  const cone = x.createRadialGradient(0, 0, 0, 0, 0, 9);
-  cone.addColorStop(0, 'rgba(255,240,200,0.35)'); cone.addColorStop(1, 'rgba(255,240,200,0)');
-  x.fillStyle = cone; x.beginPath(); x.moveTo(0, 0); x.arc(0, 0, 9, -viewHalf(), viewHalf()); x.closePath(); x.fill();
+  x.fillStyle = 'rgba(255,240,200,0.22)'; x.beginPath(); x.moveTo(0, 0); x.arc(0, 0, 8, -viewHalf(), viewHalf()); x.closePath(); x.fill();
   x.fillStyle = '#ffffff';
   x.beginPath(); x.moveTo(0.9, 0); x.lineTo(-0.6, 0.6); x.lineTo(-0.3, 0); x.lineTo(-0.6, -0.6); x.closePath(); x.fill();
   x.restore();
-  // weicher Rand
-  x.save();
-  const fade = x.createRadialGradient(R, R, R * 0.72, R, R, R);
-  fade.addColorStop(0, 'rgba(0,0,0,0)'); fade.addColorStop(1, 'rgba(0,0,0,1)');
+  // weicher Rand (vorbereitete Maske)
   x.globalCompositeOperation = 'destination-out';
-  x.fillStyle = fade; x.fillRect(0, 0, S, S);
-  x.restore();
+  x.drawImage(M.fade, 0, 0);
+  x.globalCompositeOperation = 'source-over';
 }
 
 function uiShow(id) {
