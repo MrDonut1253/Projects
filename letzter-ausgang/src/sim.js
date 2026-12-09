@@ -11,6 +11,10 @@ const ZT = {
   brute: { hp: 340, speed: 1.05, wander: 0.35, dmg: 26, r: 0.42, sight: 6.5, scale: 1.3 }
 };
 const P_SPEED = 2.7, P_R = 0.28, MAX_BANDAGES = 5, BANDAGE_HEAL = 35, SWAP_TIME = 0.45;
+// Nahkampf: Schlag mit der Waffe (Kolben) – kein Munitionsverbrauch, leise
+const MELEE = { range: 1.45, arc: 0.95, dmg: 22, push: 0.8, stagger: 0.4, cd: 0.75, swing: 0.28, noise: 3 };
+// Automatisch schießen, sobald der Laser einen sichtbaren Zombie trifft (nur beim Zielen per Touch)
+const AUTO_REACT = 0.1, AUTO_MIN_CD = 0.26;
 
 const G = {
   L: null, levelNo: 1, p: null, zs: [], loot: [], ev: [], t: 0, state: 'idle',
@@ -25,7 +29,7 @@ function simStartLevel(levelNo, seed, carry) {
   G.p = {
     x: L.start.x + 0.5, y: L.start.y + 0.5, vx: 0, vy: 0, ang: -Math.PI * 0.75, hp: c.hp, maxHp: 100,
     slots: c.slots.map(w => w && { ...w }), cur: c.cur, ammo: { ...c.ammo }, bandages: c.bandages,
-    burstLeft: 0, switchT: 0, nearWeapon: null, reloadT: 0, fireCd: 0, bloom: 0, steady: 0, focus: 0, fireBuf: 0, fireAng: 0, aimHold: 0, hasKey: false,
+    burstLeft: 0, switchT: 0, nearWeapon: null, meleeCd: 0, meleeT: 0, autoT: 0, autoCd: 0, reloadT: 0, fireCd: 0, bloom: 0, steady: 0, focus: 0, fireBuf: 0, fireAng: 0, aimHold: 0, hasKey: false,
     hurtT: 0, shotT: 9, aiming: false, dead: false
   };
   G.zid = 1;
@@ -302,6 +306,25 @@ function startReload() {
   p.reloadT = W.reload; p.burstLeft = 0;
   G.ev.push({ t: 'reload', w: W.id });
 }
+// Nahkampf: Schlag nach vorne, stößt Zombies zurück und lässt sie taumeln
+function melee() {
+  const p = G.p;
+  p.meleeCd = MELEE.cd; p.meleeT = MELEE.swing; p.reloadT = 0; p.burstLeft = 0;
+  let hits = 0;
+  for (const z of G.zs) {
+    if (z.dead || z.state === 'lying') continue;
+    const dx = z.x - p.x, dy = z.y - p.y, d = Math.hypot(dx, dy);
+    if (d > MELEE.range + z.r || Math.abs(angDiff(p.ang, Math.atan2(dy, dx))) > MELEE.arc || !los(p.x, p.y, z.x, z.y)) continue;
+    hits++;
+    const nx = dx / (d || 1), ny = dy / (d || 1), heavy = z.type === 'brute';
+    damageZombie(z, MELEE.dmg * rnd(0.9, 1.1), nx, ny, false, 0);
+    moveEnt(z, nx * MELEE.push * (heavy ? 0.35 : 1) / 0.1, ny * MELEE.push * (heavy ? 0.35 : 1) / 0.1, 0.1, z.r);
+    z.stagger = heavy ? 0.25 : MELEE.stagger;
+    z.atkT = -0.6;                                   // Angriff unterbrochen
+  }
+  makeNoise(MELEE.noise, 4);
+  G.ev.push({ t: 'melee', hits });
+}
 // zwischen Pistole und Langwaffe wechseln
 function swapWeapon() {
   const p = G.p, o = 1 - p.cur;
@@ -378,6 +401,8 @@ function updatePlayer(dt, inp) {
   const W = curW(), slot = curSlot();
   // Waffe wechseln / aufheben
   if (p.switchT > 0) p.switchT -= dt;
+  p.meleeCd -= dt; p.meleeT = Math.max(0, p.meleeT - dt); p.autoCd -= dt;
+  if (inp.melee && p.meleeCd <= 0 && p.switchT <= 0) melee();
   if (inp.swap) swapWeapon();
   if (inp.pickup && p.nearWeapon && !p.nearWeapon.taken) takeWeapon(p.nearWeapon);
   // Nachladen
@@ -392,8 +417,19 @@ function updatePlayer(dt, inp) {
   if (inp.reload) startReload();
   // Schießen (erst wenn die Figur in Zielrichtung schaut, spätestens kurz bevor der Puffer abläuft).
   // Ein Abzug feuert W.burst Schüsse (Feuerstoß).
-  const ready = p.fireCd <= 0 && p.reloadT <= 0 && p.switchT <= 0;
+  const ready = p.fireCd <= 0 && p.reloadT <= 0 && p.switchT <= 0 && p.meleeT <= 0;
+  // Automatik: trifft der Laser einen sichtbaren Zombie, wird nach kurzer Reaktionszeit geschossen
+  let autoHit = false;
+  if (inp.autoFire && inp.aim) {
+    const m = muzzle(), h = rayHit(m.x, m.y, Math.cos(p.ang), Math.sin(p.ang), W.range);
+    autoHit = !!(h.z && h.z.state !== 'lying' && simCanSee(h.z.x, h.z.y));
+  }
+  p.autoT = autoHit ? p.autoT + dt : 0;
   if (p.burstLeft > 0 && ready) { if (slot.mag > 0) { shoot(); p.burstLeft--; } else p.burstLeft = 0; }
+  else if (autoHit && p.autoT >= AUTO_REACT && ready && p.autoCd <= 0 && slot.mag > 0) {
+    shoot(); p.burstLeft = W.burst - 1;
+    p.autoCd = W.burst > 1 ? W.cd * W.burst + 0.15 : Math.max(W.cd, AUTO_MIN_CD);
+  }
   else if (p.fireBuf > 0 && ready && (Math.abs(angDiff(p.ang, p.fireAng)) < 0.06 || p.fireBuf < 0.05)) {
     p.fireBuf = 0;
     if (slot.mag > 0) { shoot(); p.burstLeft = W.burst - 1; }

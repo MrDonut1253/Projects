@@ -12,7 +12,7 @@ const WALL_H = 2.3, WALL_LOW = 0.3;
 const _m4 = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s3 = new THREE.Vector3(), _p3 = new THREE.Vector3(), _up = new THREE.Vector3(0, 1, 0);
 const R3 = {
   renderer: null, scene: null, camera: null, quality: 'high',
-  az: Math.PI / 4, pitch: 0.98, dist: 17, cam: { x: 0, z: 0, lx: 0, lz: 0 }, shake: 0,
+  az: Math.PI / 4, pitch: 1.08, dist: 20, cam: { x: 0, z: 0, lx: 0, lz: 0 }, shake: 0,
   level: null, levelGroup: null, walls: null, wallCells: [], zm: new Map(), lootObj: new Map(),
   player: null, exitObj: null, tracers: [], parts: [], decals: null, decalN: 0,
   laser: null, flashT: 0, vis: null
@@ -487,7 +487,7 @@ function r3Resize() {
   R3.renderer.setPixelRatio(DYN.pr);
   R3.renderer.setSize(w, h);
   R3.camera.aspect = w / h; R3.camera.updateProjectionMatrix();
-  R3.dist = 17 * Math.max(1, Math.pow(1.35 / (w / h), 0.8));
+  R3.dist = 20 * Math.max(1, Math.pow(1.35 / (w / h), 0.8));   // etwas weiter weg und steiler: man sieht mehr
 }
 // rawDt: echte Zeit seit dem letzten Bild (ungekappt)
 function r3AdaptResolution(rawDt) {
@@ -682,6 +682,7 @@ function r3Event(e) {
       if (Math.random() < 0.6) addDecal(e.x + e.dx * 0.6, e.y + e.dy * 0.6, rnd(0.3, 0.6));
       break;
     case 'kill': addDecal(e.x + e.dx * 0.5, e.y + e.dy * 0.5, rnd(0.8, 1.3)); break;
+    case 'melee': if (e.hits) R3.shake = Math.max(R3.shake, 0.12); break;
     case 'hurt': R3.shake = Math.max(R3.shake, 0.25); burst(G.p.x, 1.2, G.p.y, 6, '#b01010', 2, 2); if (Math.random() < 0.5) addDecal(G.p.x, G.p.y, 0.35); break;
   }
 }
@@ -744,6 +745,13 @@ function r3Frame(dt, mode) {
   pm.body.rotation.x = p.dead ? Math.min(Math.PI / 2, (pm.deadT = (pm.deadT || 0) + dt * 4)) * -1 : (pm.deadT = 0);
   pm.body.position.y = p.dead ? 0.15 : 0;
   if (p.reloadT > 0) { pm.armL.rotation.x = -0.9; pm.armR.rotation.x = -0.8; }
+  // Nahkampf: Schlag von rechts nach links quer vor dem Körper
+  if (p.meleeT > 0) {
+    const f = 1 - p.meleeT / MELEE.swing, sw = Math.sin(f * Math.PI);
+    pm.armR.rotation.x = -1.2 - sw * 0.5; pm.armR.rotation.z = 0.6 - f * 1.6;
+    pm.armL.rotation.x = -1.0; pm.armL.rotation.z = 0.3;
+    pm.body.rotation.y = 0.5 - f * 1.0;
+  } else pm.body.rotation.y = 0;
 
   // Taschenlampe & Lichter
   const ca = Math.cos(p.ang), sa = Math.sin(p.ang);

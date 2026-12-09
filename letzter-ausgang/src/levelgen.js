@@ -12,7 +12,7 @@ const B_FREE = 0, B_LOW = 1, B_TALL = 2;       // block: LOW hält Laufen auf, T
 
 const THEMES = {
   buero: {
-    name: 'Bürokomplex', minRoom: 4, maxRoom: 9, corridor: 0.8, corridorW: 2, corridorDepth: 1, stop: 0.3,
+    name: 'Bürokomplex', minRoom: 4, maxRoom: 9, corridor: 0.8, corridorW: 3, corridorDepth: 1, stop: 0.3,
     loops: 0.18, wide: 0.08, lamp: 0.55, lampColor: '#ffe6bf', wall: '#a3a7ad',
     kinds: ['buero', 'buero', 'buero', 'besprechung', 'lager', 'kueche', 'wc']
   },
@@ -22,17 +22,17 @@ const THEMES = {
     kinds: ['halle', 'halle', 'halle', 'lager', 'lager', 'buero', 'wc']
   },
   klinik: {
-    name: 'Klinik', minRoom: 4, maxRoom: 8, corridor: 0.9, corridorW: 2, corridorDepth: 1, stop: 0.25,
+    name: 'Klinik', minRoom: 4, maxRoom: 8, corridor: 0.9, corridorW: 3, corridorDepth: 1, stop: 0.25,
     loops: 0.15, wide: 0.15, lamp: 0.5, lampColor: '#d8ecff', wall: '#b9c3c4',
     kinds: ['patient', 'patient', 'patient', 'op', 'lager', 'wc', 'buero']
   },
   wohnblock: {
-    name: 'Wohnblock', minRoom: 4, maxRoom: 8, corridor: 0.7, corridorW: 2, corridorDepth: 1, stop: 0.35,
+    name: 'Wohnblock', minRoom: 4, maxRoom: 8, corridor: 0.7, corridorW: 3, corridorDepth: 1, stop: 0.35,
     loops: 0.25, wide: 0.05, lamp: 0.45, lampColor: '#ffd9a0', wall: '#a8998a',
     kinds: ['wohnen', 'wohnen', 'schlafen', 'schlafen', 'kueche', 'bad']
   },
   bunker: {
-    name: 'Bunker', minRoom: 4, maxRoom: 10, corridor: 0.85, corridorW: 2, corridorDepth: 1, stop: 0.3,
+    name: 'Bunker', minRoom: 4, maxRoom: 10, corridor: 0.85, corridorW: 3, corridorDepth: 1, stop: 0.3,
     loops: 0.3, wide: 0.1, lamp: 0.35, lampColor: '#ffcf8a', wall: '#7f8580',
     kinds: ['bunker', 'bunker', 'lager', 'lager', 'wc']
   }

@@ -73,7 +73,7 @@ function buildInput(edges) {
     if (gp) { const dx = gp.x - G.p.x, dy = gp.y - G.p.y, d = Math.hypot(dx, dy); if (d > 0.3) aim = [dx / d, dy / d]; }
     fire = IN.mouse.down || !!IN.keys[' '];
   }
-  return { mx: w[0], my: w[1], aim, aimSoft: soft, fire, reload: edges.reload, heal: edges.heal, swap: edges.swap, pickup: edges.pickup };
+  return { mx: w[0], my: w[1], aim, aimSoft: soft, fire, reload: edges.reload, heal: edges.heal, swap: edges.swap, pickup: edges.pickup, melee: edges.melee, autoFire: !!st };
 }
 
 function handleEvent(e) {
@@ -84,6 +84,7 @@ function handleEvent(e) {
     case 'shot': if (e.first) sfx('shot_' + e.snd); break;
     case 'empty': sfx('empty'); uiBanner('Keine Munition!', '', 1.2); break;
     case 'reload': sfx('reload'); break;
+    case 'melee': sfx('melee'); if (e.hits) sfx('meleeHit'); break;
     case 'swap': sfx('swap'); uiFloat(p.x, p.y, 2.2, WEAPONS[e.w].name, '#cfe3ff'); break;
     case 'noSwap': uiBanner('Keine zweite Waffe – such eine im Level', '', 1.6); break;
     case 'reloadDone': sfx('reloadDone'); break;
@@ -183,6 +184,7 @@ function boot() {
   hold('bReload', () => IN.reload = true);
   hold('bHeal', () => IN.heal = true);
   hold('bSwap', () => IN.swap = true);
+  hold('bMelee', () => IN.melee = true);
   hold('bPick', () => IN.pickup = true);
   window.addEventListener('resize', r3Resize);
   window.addEventListener('orientationchange', () => setTimeout(r3Resize, 300));

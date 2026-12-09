@@ -52,6 +52,7 @@
   #wName { font-size: 10px; font-weight: 700; opacity: .8; max-width: 80px; line-height: 1.05; text-align: center; margin-bottom: 1px; }
   #bReload { width: 92px; height: 92px; }
   #bSwap { width: 70px; height: 70px; font-size: 20px; }
+  #bMelee { width: 74px; height: 74px; font-size: 28px; border-color: rgba(255,170,90,.45); }
   #bSwap span { font-size: 9px; font-weight: 700; opacity: .85; max-width: 64px; line-height: 1.05; text-align: center; }
   #bPick {
     position: absolute; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 70px); transform: translateX(-50%);
@@ -126,6 +127,7 @@
     </div>
   </div>
   <div id="rightBtns">
+    <button class="rbtn" id="bMelee">👊</button>
     <button class="rbtn" id="bHeal">🩹<span id="bandN">1</span></button>
     <button class="rbtn hidden" id="bSwap">🔁<span></span></button>
     <button class="rbtn" id="bReload"><div id="reloadRing"></div><div id="wName"></div><div id="ammo"></div><div class="lbl">NACHLADEN</div></button>
@@ -147,8 +149,8 @@
   <div class="info">
     Jedes Level wird neu erzeugt. Finde die <b>🔑 Schlüsselkarte</b>, dann geht der Alarm los und der <b>Ausgang</b> öffnet sich.<br>
     Du siehst nur, was vor dir liegt. Schüsse locken Zombies an.<br><br>
-    <b>iPad:</b> links ziehen = laufen · rechts ziehen = zielen, loslassen = Schuss (zurück zur Mitte = abbrechen, kurz tippen = Schuss geradeaus) · stillstehen beim Zielen = ruhige Hand<br>
-    <b>PC:</b> WASD laufen · Maus zielen · Klick schießen · R nachladen · X/Mausrad Waffe wechseln · E aufheben · Q Verband · Esc Pause
+    <b>iPad:</b> links ziehen = laufen · rechts ziehen = zielen, loslassen = Schuss (zurück zur Mitte = abbrechen, kurz tippen = Schuss geradeaus) · Laser auf einem Zombie = schießt automatisch · 👊 = Schlag · stillstehen beim Zielen = ruhige Hand<br>
+    <b>PC:</b> WASD laufen · Maus zielen · Klick schießen · R nachladen · X/Mausrad Waffe wechseln · E aufheben · V/rechte Maustaste Schlag · Q Verband · Esc Pause
   </div>
 </div>
 

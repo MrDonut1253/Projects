@@ -96,6 +96,8 @@ function sfx(name, vol = 1) {
       _tone(t, 0.35, 1.0 * vol, 'sine', 95, 28);
       _noise(t + 0.15, 1.2, 0.25 * vol, 'bandpass', 500, 120, 0.7);   // langer Hall
       break;
+    case 'melee': _noise(t, 0.18, 0.35, 'bandpass', 900, 2500, 1.2); break;           // Wusch
+    case 'meleeHit': _noise(t + 0.08, 0.12, 0.7, 'lowpass', 700, 150, 1.5); _tone(t + 0.08, 0.1, 0.4, 'sine', 120, 60); break;
     case 'swap':
       _noise(t, 0.05, 0.35, 'bandpass', 1500, 1300, 3); _noise(t + 0.12, 0.06, 0.4, 'bandpass', 2200, 1900, 3);
       break;

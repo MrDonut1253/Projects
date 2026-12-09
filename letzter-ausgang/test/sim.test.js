@@ -40,7 +40,7 @@ for (let run = 0; run < 40; run++) {
     let near = null, nd = 9;
     for (const z of G.zs) { if (z.dead || !z.inView) continue; const d = Math.hypot(z.x - p.x, z.y - p.y); if (d < nd) { nd = d; near = z; } }
     if (near) { const dx = near.x - p.x, dy = near.y - p.y, d = Math.hypot(dx, dy); aim = [dx / d, dy / d]; fire = true; }
-    ctx.simUpdate(1 / 60, { mx: mx / m, my: my / m, aim, fire, reload: false, heal: p.hp < 50, pickup: !!p.nearWeapon, swap: frames % 420 === 0 });
+    ctx.simUpdate(1 / 60, { mx: mx / m, my: my / m, aim, fire, reload: false, heal: p.hp < 50, pickup: !!p.nearWeapon, swap: frames % 420 === 0, melee: nd < 1.1 });
     // Ereignisse prüfen
     for (const e of G.ev) { if (Number.isNaN(e.x)) throw new Error('NaN in Ereignis ' + e.t); }
     G.ev.length = 0;

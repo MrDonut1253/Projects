@@ -2,13 +2,14 @@
    Eingabe: Zwei Touch-Sticks (iPad), Tastatur + Maus (PC)
    Links ziehen = laufen · rechts ziehen = zielen,
    loslassen = Schuss · zurück zur Mitte = abbrechen · kurz tippen = Schuss geradeaus
+   Trifft der Laser beim Zielen einen sichtbaren Zombie, wird automatisch geschossen
    ========================================================= */
 const STICK_R = 64, AIM_MIN = 16, TAP_MS = 300;
 const IN = {
   L: { id: null, ox: 0, oy: 0, x: 0, y: 0 },
   R: { id: null, ox: 0, oy: 0, x: 0, y: 0 },
   keys: {}, mouse: { x: 0, y: 0, down: false, active: false },
-  reload: false, heal: false, pause: false, fire: false, swap: false, pickup: false, touch: false,
+  reload: false, heal: false, pause: false, fire: false, swap: false, pickup: false, melee: false, touch: false,
   lastAim: null       // letzte gültige Zielrichtung des rechten Sticks (für den Schuss beim Loslassen)
 };
 
@@ -25,6 +26,7 @@ function inInit(canvas) {
     if (e.pointerType === 'mouse') {
       IN.mouse.active = true; IN.mouse.x = e.clientX; IN.mouse.y = e.clientY;
       if (e.button === 0) IN.mouse.down = true;
+      if (e.button === 2) IN.melee = true;           // rechte Maustaste: Nahkampf
       return;
     }
     IN.touch = true; IN.mouse.active = false;
@@ -73,6 +75,7 @@ function inInit(canvas) {
     if (k === 'r') IN.reload = true;
     if (k === 'q' || k === 'h') IN.heal = true;
     if (k === 'e' || k === 'f') IN.pickup = true;
+    if (k === 'v' || k === 'c') IN.melee = true;
     if (k === 'x' || k === 'tab' || k === '1' || k === '2') IN.swap = true;
     if (k === 'escape' || k === 'p') IN.pause = true;
     if (k === ' ' || k === 'tab' || k.startsWith('arrow')) e.preventDefault();
@@ -113,8 +116,8 @@ function inAimStick() {
   return { x: IN.R.x / d, y: IN.R.y / d };
 }
 function inTakeEdges() {
-  const r = { reload: IN.reload, heal: IN.heal, pause: IN.pause, fire: IN.fire, lastAim: IN.lastAim, swap: IN.swap, pickup: IN.pickup };
-  IN.reload = IN.heal = IN.pause = false; IN.fire = false; IN.swap = IN.pickup = false;
+  const r = { reload: IN.reload, heal: IN.heal, pause: IN.pause, fire: IN.fire, lastAim: IN.lastAim, swap: IN.swap, pickup: IN.pickup, melee: IN.melee };
+  IN.reload = IN.heal = IN.pause = false; IN.fire = false; IN.swap = IN.pickup = IN.melee = false;
   if (r.fire) IN.lastAim = null;
   return r;
 }
