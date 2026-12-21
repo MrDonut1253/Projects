@@ -119,9 +119,55 @@
   #version { position: fixed; bottom: calc(env(safe-area-inset-bottom) + 4px); left: 50%; transform: translateX(-50%); z-index: 20;
     font-size: 12px; font-weight: 600; color: rgba(255,255,255,.4); pointer-events: none; white-space: nowrap; }
   #best { color: #ffd24a; font-weight: 700; min-height: 20px; }
+  /* Menüs: passt der Inhalt nicht, scrollt er (statt oben und unten abgeschnitten zu werden) */
+  .overlay { justify-content: flex-start; overflow-y: auto; touch-action: pan-y; -webkit-overflow-scrolling: touch; }
+  .overlay > :first-child { margin-top: auto; }
+  .overlay > :last-child { margin-bottom: auto; }
+  #rotate { display: none; }
+
+  /* ---------- Handy quer (wenig Höhe): alles kompakter ---------- */
+  @media (max-height: 500px) {
+    #topLeft { top: calc(env(safe-area-inset-top) + 6px); gap: 3px; }
+    #lvl { font-size: 11px; } #obj { font-size: 14px; }
+    #hpRow { margin-top: 1px; gap: 6px; } #hpbar { width: 140px; height: 10px; } #hptxt { font-size: 12px; } #keyIc { font-size: 16px; }
+    #topRight { top: calc(env(safe-area-inset-top) + 6px); gap: 6px; }
+    .sbtn { width: 36px; height: 36px; border-radius: 10px; font-size: 17px; }
+    #mini { width: 112px; height: 112px; }
+    #rightBtns { right: calc(env(safe-area-inset-right) + 10px); top: auto; bottom: calc(env(safe-area-inset-bottom) + 10px); transform: none; gap: 8px; }
+    #bReload { width: 70px; height: 70px; } #ammo b { font-size: 20px; } #ammo small { font-size: 12px; }
+    #wName { font-size: 8px; max-width: 60px; } #bReload .lbl { font-size: 8px; }
+    #bMelee, #bKnife { width: 54px; height: 54px; font-size: 21px; }
+    #bHeal { width: 50px; height: 50px; font-size: 19px; } #bandN { font-size: 11px; padding: 0 5px; }
+    #bSwap { width: 54px; height: 54px; font-size: 16px; } #bSwap span { font-size: 7px; max-width: 50px; }
+    #bPick { bottom: calc(env(safe-area-inset-bottom) + 34px); padding: 6px 14px; border-radius: 12px; }
+    #bPick b { font-size: 14px; } #bPick small { font-size: 10px; }
+    .stick { width: 110px; height: 110px; margin: -55px 0 0 -55px; }
+    .stick i { left: 33px; top: 33px; width: 44px; height: 44px; }
+    #stickR::after { inset: 20px; }
+    #touchHint { font-size: 11px; bottom: calc(env(safe-area-inset-bottom) + 6px); }
+    #banner { top: 30%; font-size: 15px; padding: 8px 18px; } #banner span { font-size: 12px; } #banner.info b { font-size: 17px; }
+    .ftext { font-size: 14px; }
+    .overlay { gap: 8px; padding: 10px calc(env(safe-area-inset-right) + 16px) 18px calc(env(safe-area-inset-left) + 16px); }
+    .logo { font-size: 38px; letter-spacing: 2px; } .logo small { margin-top: 6px; letter-spacing: 4px; }
+    .btn { font-size: 17px; min-width: 220px; padding: 9px 22px; border-radius: 11px; } .btn.grey { font-size: 14px; }
+    .col { gap: 9px; margin-top: 2px; }
+    .info { font-size: 12px; line-height: 1.35; }
+    .panel { padding: 12px 22px; border-radius: 14px; } .panel h2 { font-size: 22px; }
+    .stats { font-size: 13px; gap: 3px 20px; margin: 8px auto 4px; }
+    #version { font-size: 10px; bottom: calc(env(safe-area-inset-bottom) + 1px); }
+  }
+  /* ---------- Handy hochkant: bitte drehen ---------- */
+  @media (orientation: portrait) and (max-width: 600px) {
+    #rotate { display: flex; position: fixed; inset: 0; z-index: 30; background: #050608; color: #e8ecf2; flex-direction: column;
+      align-items: center; justify-content: center; gap: 18px; text-align: center; font-size: 20px; font-weight: 800; padding: 30px; }
+    #rotate div { font-size: 64px; animation: turn 1.6s ease-in-out infinite; }
+    #rotate small { font-size: 14px; font-weight: 600; opacity: .6; }
+  }
+  @keyframes turn { 0%, 30% { transform: rotate(0); } 60%, 100% { transform: rotate(-90deg); } }
 </style>
 </head>
 <body>
+<div id="rotate"><div>📱</div>Bitte das Handy quer halten<small>Letzter Ausgang wird mit zwei Daumen im Querformat gespielt.</small></div>
 <canvas id="c"></canvas>
 <div id="vignette"></div>
 <div id="ftexts"></div>
@@ -168,7 +214,7 @@
   <div class="info">
     Jedes Level wird neu erzeugt. Finde die <b>🔑 Schlüsselkarte</b>, dann geht der Alarm los und der <b>Ausgang</b> öffnet sich.<br>
     Du siehst nur, was vor dir liegt. Schüsse locken Zombies an.<br><br>
-    <b>iPad:</b> links ziehen = laufen · rechts ziehen = zielen, loslassen = Schuss (zurück zur Mitte = abbrechen, kurz tippen = Schuss geradeaus) · Laser auf einem Zombie = schießt automatisch · 👐 = alles im Umkreis wegschubsen · 🔪 = Messer (muss gefunden werden) · stillstehen beim Zielen = ruhige Hand<br>
+    <b>Touch (iPad, Handy):</b> links ziehen = laufen · rechts ziehen = zielen, loslassen = Schuss (zurück zur Mitte = abbrechen, kurz tippen = Schuss geradeaus) · Laser auf einem Zombie = schießt automatisch · 👐 = alles im Umkreis wegschubsen · 🔪 = Messer (muss gefunden werden) · stillstehen beim Zielen = ruhige Hand<br>
     <b>PC:</b> WASD laufen · Maus zielen · Klick schießen · R nachladen · X/Mausrad Waffe wechseln · E aufheben · V/rechte Maustaste schubsen · C Messer · Q Verband · Esc Pause
   </div>
 </div>

@@ -434,6 +434,7 @@ function r3Resize() {
   R3.renderer.setSize(w, h);
   R3.camera.aspect = w / h; R3.camera.updateProjectionMatrix();
   R3.dist = 20 * Math.max(1, Math.pow(1.35 / (w / h), 0.8));   // etwas weiter weg und steiler: man sieht mehr
+  if (Math.min(w, h) < 500) R3.dist *= 0.88;                    // Handy: etwas näher, sonst sind die Figuren winzig
   postResize();
 }
 // rawDt: echte Zeit seit dem letzten Bild (ungekappt)
