@@ -22,7 +22,7 @@ function charMaterials() {
   HUMAN_MAT = new THREE.MeshLambertMaterial({ vertexColors: true });
   // Spieler: eigene Farben schwach selbstleuchtend, damit man sich im Dunkeln sieht
   SELF_MAT = new THREE.MeshLambertMaterial({ vertexColors: true });
-  SELF_MAT.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += diffuseColor.rgb * 0.22;'); };
+  SELF_MAT.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += diffuseColor.rgb * 0.35;'); };
   EYE_MAT = new THREE.MeshBasicMaterial({ vertexColors: true });
 }
 

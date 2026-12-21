@@ -389,7 +389,7 @@ function r3Init(canvas) {
   const scene = R3.scene = new THREE.Scene();
   scene.background = new THREE.Color('#000000');
   R3.camera = new THREE.PerspectiveCamera(36, 1, 0.5, 150);
-  R3.hemi = new THREE.HemisphereLight('#7a7468', '#141210', 0.6);   // was man nicht sieht: fast dunkel, neutral (Konzeptbild 1)
+  R3.hemi = new THREE.HemisphereLight('#7a7468', '#141210', 1.0);   // was man nicht sieht: dunkel, aber Wände und Möbel zu erahnen (Konzeptbild 1)
   scene.add(R3.hemi);
   // Taschenlampe
   // Sichtkegel + Taschenlampe in einem: breiter Kegel, in der Mitte heller

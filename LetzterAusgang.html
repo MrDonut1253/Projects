@@ -199,7 +199,7 @@
   <div id="touchHint"><span>◀ links ziehen: laufen</span><span id="hintR">rechts ziehen: zielen · loslassen: Schuss ▶</span></div>
 </div>
 <div id="banner"></div>
-<div id="version">Version 35 · 21.12.2026 09:32</div>
+<div id="version">Version 36 · 21.12.2026 09:34</div>
 
 <div class="overlay" id="menuBox">
   <div class="logo">LETZTER AUSGANG<small>ENTKOMME, SOLANGE DU KANNST</small></div>
@@ -261,7 +261,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
 
 </script>
 <script>
-const GAME_VERSION = 35;
+const GAME_VERSION = 36;
 'use strict';
 /* ===== rng.js ===== */
 /* =========================================================
@@ -2705,7 +2705,7 @@ function r3Init(canvas) {
   const scene = R3.scene = new THREE.Scene();
   scene.background = new THREE.Color('#000000');
   R3.camera = new THREE.PerspectiveCamera(36, 1, 0.5, 150);
-  R3.hemi = new THREE.HemisphereLight('#7a7468', '#141210', 0.6);   // was man nicht sieht: fast dunkel, neutral (Konzeptbild 1)
+  R3.hemi = new THREE.HemisphereLight('#7a7468', '#141210', 1.0);   // was man nicht sieht: dunkel, aber Wände und Möbel zu erahnen (Konzeptbild 1)
   scene.add(R3.hemi);
   // Taschenlampe
   // Sichtkegel + Taschenlampe in einem: breiter Kegel, in der Mitte heller
@@ -3692,7 +3692,7 @@ function charMaterials() {
   HUMAN_MAT = new THREE.MeshLambertMaterial({ vertexColors: true });
   // Spieler: eigene Farben schwach selbstleuchtend, damit man sich im Dunkeln sieht
   SELF_MAT = new THREE.MeshLambertMaterial({ vertexColors: true });
-  SELF_MAT.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += diffuseColor.rgb * 0.22;'); };
+  SELF_MAT.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += diffuseColor.rgb * 0.35;'); };
   EYE_MAT = new THREE.MeshBasicMaterial({ vertexColors: true });
 }
 
@@ -4455,7 +4455,20 @@ function newRun() {
   saveRun();
   startLevel();
 }
+// Handy im Browser: Vollbild (Adressleiste weg) und quer festhalten. Geht nur aus einem Tipp heraus;
+// als App vom Home-Bildschirm und am PC nicht nötig. Fehler (z. B. iPhone-Safari kann es nicht) still übergehen.
+function goFullscreen() {
+  const d = document.documentElement, req = d.requestFullscreen || d.webkitRequestFullscreen;
+  if (!req || document.fullscreenElement || document.webkitFullscreenElement) return;
+  if (!matchMedia('(pointer: coarse)').matches || matchMedia('(display-mode: standalone)').matches || navigator.standalone) return;
+  try {
+    const pr = req.call(d, { navigationUI: 'hide' });
+    const lock = () => { try { const o = screen.orientation; if (o && o.lock) o.lock('landscape').catch(() => { }); } catch (e) { } };
+    if (pr && pr.then) pr.then(lock, () => { }); else lock();
+  } catch (e) { }
+}
 function startLevel() {
+  goFullscreen();
   const r = M.run;
   simStartLevel(r.level, hashSeed(r.seed, r.level), r.carry);
   r3BuildLevel(G.L);

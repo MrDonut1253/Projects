@@ -25,7 +25,20 @@ function newRun() {
   saveRun();
   startLevel();
 }
+// Handy im Browser: Vollbild (Adressleiste weg) und quer festhalten. Geht nur aus einem Tipp heraus;
+// als App vom Home-Bildschirm und am PC nicht nötig. Fehler (z. B. iPhone-Safari kann es nicht) still übergehen.
+function goFullscreen() {
+  const d = document.documentElement, req = d.requestFullscreen || d.webkitRequestFullscreen;
+  if (!req || document.fullscreenElement || document.webkitFullscreenElement) return;
+  if (!matchMedia('(pointer: coarse)').matches || matchMedia('(display-mode: standalone)').matches || navigator.standalone) return;
+  try {
+    const pr = req.call(d, { navigationUI: 'hide' });
+    const lock = () => { try { const o = screen.orientation; if (o && o.lock) o.lock('landscape').catch(() => { }); } catch (e) { } };
+    if (pr && pr.then) pr.then(lock, () => { }); else lock();
+  } catch (e) { }
+}
 function startLevel() {
+  goFullscreen();
   const r = M.run;
   simStartLevel(r.level, hashSeed(r.seed, r.level), r.carry);
   r3BuildLevel(G.L);
