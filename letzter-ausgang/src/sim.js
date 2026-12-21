@@ -295,9 +295,9 @@ function flowDir(z) {
    Man sieht nur nach vorne (Kegel) plus einen kleinen Kreis um sich herum.
    Wände verdecken alles dahinter. G.view enthält die Strahlen-Endpunkte
    für die Grafik (Sichtmaske), G.seen merkt sich erkundete Zellen. */
-const VIEW_R = 17, VIEW_HALF = 0.95, NEAR_R = 2.3, VIEW_RAYS = 150, NEAR_RAYS = 40;
+const VIEW_R = 17, VIEW_HALF = 0.62, NEAR_R = 2.3, VIEW_RAYS = 150, NEAR_RAYS = 40;
 // Beim Zielen bündelt sich die Lampe: schmaler, aber weiter (p.focus 0..1)
-const FOCUS_HALF = 0.46, FOCUS_R = 23;
+const FOCUS_HALF = 0.34, FOCUS_R = 23;
 const viewHalf = () => lerp(VIEW_HALF, FOCUS_HALF, G.p.focus || 0);
 const viewR = () => lerp(VIEW_R, (G.p.slots ? curW().focusR : 0) || FOCUS_R, G.p.focus || 0);
 function simCanSee(x, y) {

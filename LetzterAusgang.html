@@ -199,7 +199,7 @@
   <div id="touchHint"><span>◀ links ziehen: laufen</span><span id="hintR">rechts ziehen: zielen · loslassen: Schuss ▶</span></div>
 </div>
 <div id="banner"></div>
-<div id="version">Version 36 · 21.12.2026 09:34</div>
+<div id="version">Version 37 · 21.12.2026 09:48</div>
 
 <div class="overlay" id="menuBox">
   <div class="logo">LETZTER AUSGANG<small>ENTKOMME, SOLANGE DU KANNST</small></div>
@@ -261,7 +261,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
 
 </script>
 <script>
-const GAME_VERSION = 36;
+const GAME_VERSION = 37;
 'use strict';
 /* ===== rng.js ===== */
 /* =========================================================
@@ -1301,9 +1301,9 @@ function flowDir(z) {
    Man sieht nur nach vorne (Kegel) plus einen kleinen Kreis um sich herum.
    Wände verdecken alles dahinter. G.view enthält die Strahlen-Endpunkte
    für die Grafik (Sichtmaske), G.seen merkt sich erkundete Zellen. */
-const VIEW_R = 17, VIEW_HALF = 0.95, NEAR_R = 2.3, VIEW_RAYS = 150, NEAR_RAYS = 40;
+const VIEW_R = 17, VIEW_HALF = 0.62, NEAR_R = 2.3, VIEW_RAYS = 150, NEAR_RAYS = 40;
 // Beim Zielen bündelt sich die Lampe: schmaler, aber weiter (p.focus 0..1)
-const FOCUS_HALF = 0.46, FOCUS_R = 23;
+const FOCUS_HALF = 0.34, FOCUS_R = 23;
 const viewHalf = () => lerp(VIEW_HALF, FOCUS_HALF, G.p.focus || 0);
 const viewR = () => lerp(VIEW_R, (G.p.slots ? curW().focusR : 0) || FOCUS_R, G.p.focus || 0);
 function simCanSee(x, y) {
@@ -2328,7 +2328,7 @@ const WALL_H = 2.3, WALL_LOW = 0.3;
 const _m4 = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s3 = new THREE.Vector3(), _p3 = new THREE.Vector3(), _up = new THREE.Vector3(0, 1, 0);
 const R3 = {
   renderer: null, scene: null, camera: null, quality: 'high',
-  az: Math.PI / 4, pitch: 1.08, dist: 20, cam: { x: 0, z: 0, lx: 0, lz: 0 }, shake: 0,
+  az: Math.PI / 4, pitch: 1.08, dist: 17, cam: { x: 0, z: 0, lx: 0, lz: 0 }, shake: 0,
   level: null, levelGroup: null, walls: null, wallCells: [], zm: new Map(), lootObj: new Map(),
   player: null, exitObj: null, tracers: [], parts: [], decals: null, decalN: 0,
   laser: null, flashT: 0, vis: null
@@ -2749,7 +2749,7 @@ function r3Resize() {
   R3.renderer.setPixelRatio(DYN.pr);
   R3.renderer.setSize(w, h);
   R3.camera.aspect = w / h; R3.camera.updateProjectionMatrix();
-  R3.dist = 20 * Math.max(1, Math.pow(1.35 / (w / h), 0.8));   // etwas weiter weg und steiler: man sieht mehr
+  R3.dist = 17 * Math.max(1, Math.pow(1.35 / (w / h), 0.8));   // etwas weiter weg und steiler: man sieht mehr
   if (Math.min(w, h) < 500) R3.dist *= 0.88;                    // Handy: etwas näher, sonst sind die Figuren winzig
   postResize();
 }

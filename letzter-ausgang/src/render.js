@@ -12,7 +12,7 @@ const WALL_H = 2.3, WALL_LOW = 0.3;
 const _m4 = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s3 = new THREE.Vector3(), _p3 = new THREE.Vector3(), _up = new THREE.Vector3(0, 1, 0);
 const R3 = {
   renderer: null, scene: null, camera: null, quality: 'high',
-  az: Math.PI / 4, pitch: 1.08, dist: 20, cam: { x: 0, z: 0, lx: 0, lz: 0 }, shake: 0,
+  az: Math.PI / 4, pitch: 1.08, dist: 17, cam: { x: 0, z: 0, lx: 0, lz: 0 }, shake: 0,
   level: null, levelGroup: null, walls: null, wallCells: [], zm: new Map(), lootObj: new Map(),
   player: null, exitObj: null, tracers: [], parts: [], decals: null, decalN: 0,
   laser: null, flashT: 0, vis: null
@@ -433,7 +433,7 @@ function r3Resize() {
   R3.renderer.setPixelRatio(DYN.pr);
   R3.renderer.setSize(w, h);
   R3.camera.aspect = w / h; R3.camera.updateProjectionMatrix();
-  R3.dist = 20 * Math.max(1, Math.pow(1.35 / (w / h), 0.8));   // etwas weiter weg und steiler: man sieht mehr
+  R3.dist = 17 * Math.max(1, Math.pow(1.35 / (w / h), 0.8));   // etwas weiter weg und steiler: man sieht mehr
   if (Math.min(w, h) < 500) R3.dist *= 0.88;                    // Handy: etwas näher, sonst sind die Figuren winzig
   postResize();
 }
