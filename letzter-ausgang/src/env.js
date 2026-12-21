@@ -10,12 +10,12 @@ const FLOOR_STYLE = {
   patient: 'lino', op: 'tiles', wohnen: 'planks', schlafen: 'planks', bad: 'tiles', bunker: 'concrete'
 };
 const WALL_TINT = {
-  flur: '#8f949c', buero: '#a5aab1', besprechung: '#a69885', lager: '#8b867c', kueche: '#b0aa9a', wc: '#9cafb4', halle: '#898579',
-  patient: '#b9c7c9', op: '#adc1c2', wohnen: '#b19c82', schlafen: '#a49286', bad: '#9cb1b8', bunker: '#7b827c'
+  flur: '#cdbf9f', buero: '#c9bea6', besprechung: '#bfae92', lager: '#a39b8c', kueche: '#c4bba4', wc: '#b3b8ad', halle: '#9d968a',
+  patient: '#c4c6ba', op: '#b8bdb4', wohnen: '#c2ad8e', schlafen: '#b8a48c', bad: '#b0b6ad', bunker: '#8a8a80'
 };
 // untere Wandhälfte (Sockel) in manchen Räumen andersfarbig
-const WAINSCOT = { flur: '#5c626a', patient: '#7d9da0', op: '#7d9da0', kueche: '#8c8373', bad: '#6d8a93', wc: '#6d8a93', wohnen: '#6b5744', schlafen: '#6b5744', bunker: '#565c57' };
-const DOOR_COL = { buero: '#7a5a3e', lager: '#596064', klinik: '#c6cfd2', wohnblock: '#6b4a30', bunker: '#4d5550' };
+const WAINSCOT = { flur: '#9c8664', buero: '#8f7f66', patient: '#7d9da0', op: '#7d9da0', kueche: '#8c8373', bad: '#6d8a93', wc: '#6d8a93', wohnen: '#6b5744', schlafen: '#6b5744', bunker: '#565c57' };
+const DOOR_COL = { buero: '#9a663a', lager: '#596064', klinik: '#c6cfd2', wohnblock: '#6b4a30', bunker: '#4d5550' };
 
 const _c = new THREE.Color();
 const shade = (hex, k) => col(hex).clone().multiplyScalar(k);

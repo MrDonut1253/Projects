@@ -153,7 +153,7 @@
   <div id="touchHint"><span>◀ links ziehen: laufen</span><span id="hintR">rechts ziehen: zielen · loslassen: Schuss ▶</span></div>
 </div>
 <div id="banner"></div>
-<div id="version">Version 33 · 21.12.2026 09:13</div>
+<div id="version">Version 34 · 21.12.2026 09:17</div>
 
 <div class="overlay" id="menuBox">
   <div class="logo">LETZTER AUSGANG<small>ENTKOMME, SOLANGE DU KANNST</small></div>
@@ -215,7 +215,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
 
 </script>
 <script>
-const GAME_VERSION = 33;
+const GAME_VERSION = 34;
 'use strict';
 /* ===== rng.js ===== */
 /* =========================================================
@@ -368,7 +368,7 @@ const B_FREE = 0, B_LOW = 1, B_TALL = 2;       // block: LOW hält Laufen auf, T
 const THEMES = {
   buero: {
     name: 'Bürokomplex', minRoom: 4, maxRoom: 9, corridor: 0.8, corridorW: 3, corridorDepth: 1, stop: 0.3,
-    loops: 0.18, wide: 0.08, lamp: 0.55, lampColor: '#ffe6bf', wall: '#a3a7ad',
+    loops: 0.18, wide: 0.08, lamp: 0.55, lampColor: '#ffe6bf', wall: '#c9bea6',
     kinds: ['buero', 'buero', 'buero', 'besprechung', 'lager', 'kueche', 'wc']
   },
   lager: {
@@ -2273,8 +2273,8 @@ function inTakeEdges() {
    ---------------------------------------------------------
    · Low-Poly: alles aus Quadern/Zylindern, zu wenigen Meshes verschmolzen
    · Sicht wie in Project Zomboid: Die Augen der Figur sind eine Lichtquelle mit
-     Schatten (Kegel nach vorne + kleiner Kreis rundherum). Nur was die Figur
-     sehen kann, ist hell; alles andere liegt in dunkelblauem Schatten.
+     Schatten (Kegel nach vorne). Nur was die Figur sehen kann, ist hell; alles
+     andere ist fast dunkel, neutral statt blau (Vorlage: Konzeptbild).
      Lampenlicht (vorberechnet) erscheint nur dort, wo man gerade hinsieht.
    · Nur Wände zwischen Kamera und Figur werden abgesenkt
    ========================================================= */
@@ -2659,17 +2659,13 @@ function r3Init(canvas) {
   const scene = R3.scene = new THREE.Scene();
   scene.background = new THREE.Color('#000000');
   R3.camera = new THREE.PerspectiveCamera(36, 1, 0.5, 150);
-  R3.hemi = new THREE.HemisphereLight('#4f62a0', '#11141f', 0.42);   // was man nicht sieht: dunkelblauer Schatten
+  R3.hemi = new THREE.HemisphereLight('#7a7468', '#141210', 0.6);   // was man nicht sieht: fast dunkel, neutral (Konzeptbild 1)
   scene.add(R3.hemi);
   // Taschenlampe
   // Sichtkegel + Taschenlampe in einem: breiter Kegel, in der Mitte heller
-  const fl = R3.flash = new THREE.SpotLight('#fff1dc', 26, VIEW_R + 2, VIEW_HALF, 0.6, 1.0);
+  const fl = R3.flash = new THREE.SpotLight('#ffdcae', 26, VIEW_R + 2, VIEW_HALF, 0.7, 1.0);   // warmes Lampenlicht
   fl.castShadow = true; fl.shadow.camera.near = 0.15; fl.shadow.camera.far = 25; fl.shadow.bias = -0.0005; fl.shadow.normalBias = 0.02;
   scene.add(fl, fl.target);
-  // Nahbereich rundherum (man merkt, was direkt hinter einem ist) – ebenfalls mit Schatten
-  const nr = R3.nearLight = new THREE.PointLight('#d6dcff', 5, NEAR_R + 0.8, 1.0);
-  nr.castShadow = true; nr.shadow.mapSize.set(256, 256); nr.shadow.camera.near = 0.1; nr.shadow.camera.far = NEAR_R + 0.8; nr.shadow.bias = -0.002;
-  scene.add(nr);
   // Effekte
   const trMat = () => new THREE.MeshBasicMaterial({ color: '#ffcf70', transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending });
   for (let i = 0; i < 10; i++) { const m = new THREE.Mesh(gBox(1, 1, 1), trMat()); m.visible = false; scene.add(m); R3.tracers.push({ m, t: 0 }); }
@@ -3059,9 +3055,8 @@ function r3Frame(dt, mode) {
   const fo = p.focus || 0;
   R3.flash.angle = viewHalf();
   R3.flash.distance = viewR() + 2;
-  R3.flash.penumbra = lerp(0.6, 0.45, fo);
+  R3.flash.penumbra = lerp(0.7, 0.5, fo);
   R3.flash.intensity = p.dead ? 6 : lerp(27, 42, fo);
-  R3.nearLight.position.set(p.x, 1.5, p.y);
   R3.flashT -= dt;
   R3.flashSprite.material.opacity = R3.flashT > 0 ? 0.9 : 0;
 
@@ -3250,14 +3245,15 @@ function postInit() {
     void main() {
       vec3 c = texture2D( tScene, vUv ).rgb;
       c += texture2D( tBloom, vUv ).rgb * uBloom;
-      // Farbstimmung: Schatten kühl-blau, Lichter warm
+      // Farbstimmung: Schatten neutral und entsättigt, Lichter warm (Konzeptbild)
       float l = dot( c, vec3( 0.2126, 0.7152, 0.0722 ) );
-      c = mix( c * vec3( 0.86, 0.95, 1.12 ) + vec3( 0.002, 0.004, 0.01 ), c * vec3( 1.06, 1.0, 0.92 ), smoothstep( 0.05, 0.6, l ) );
+      vec3 sh = mix( vec3( l ), c, 0.6 ) * vec3( 1.0, 0.98, 0.95 );
+      c = mix( sh, c * vec3( 1.1, 1.0, 0.84 ), smoothstep( 0.05, 0.6, l ) );
       c = laAces( c * uExp );
       // Vignette (bei Schaden rötlich)
       vec2 d = vUv - 0.5; d.x *= uRes.x / uRes.y;
       float v = smoothstep( 0.95, 0.35, length( d ) );
-      c *= mix( 0.45, 1.0, v );
+      c *= mix( 0.35, 1.0, v );
       c = mix( c, vec3( 0.5, 0.0, 0.0 ), ( 1.0 - v ) * uHurt * 0.6 );
       c = laSRGB( c );
       // Filmkorn
@@ -3307,12 +3303,12 @@ const FLOOR_STYLE = {
   patient: 'lino', op: 'tiles', wohnen: 'planks', schlafen: 'planks', bad: 'tiles', bunker: 'concrete'
 };
 const WALL_TINT = {
-  flur: '#8f949c', buero: '#a5aab1', besprechung: '#a69885', lager: '#8b867c', kueche: '#b0aa9a', wc: '#9cafb4', halle: '#898579',
-  patient: '#b9c7c9', op: '#adc1c2', wohnen: '#b19c82', schlafen: '#a49286', bad: '#9cb1b8', bunker: '#7b827c'
+  flur: '#cdbf9f', buero: '#c9bea6', besprechung: '#bfae92', lager: '#a39b8c', kueche: '#c4bba4', wc: '#b3b8ad', halle: '#9d968a',
+  patient: '#c4c6ba', op: '#b8bdb4', wohnen: '#c2ad8e', schlafen: '#b8a48c', bad: '#b0b6ad', bunker: '#8a8a80'
 };
 // untere Wandhälfte (Sockel) in manchen Räumen andersfarbig
-const WAINSCOT = { flur: '#5c626a', patient: '#7d9da0', op: '#7d9da0', kueche: '#8c8373', bad: '#6d8a93', wc: '#6d8a93', wohnen: '#6b5744', schlafen: '#6b5744', bunker: '#565c57' };
-const DOOR_COL = { buero: '#7a5a3e', lager: '#596064', klinik: '#c6cfd2', wohnblock: '#6b4a30', bunker: '#4d5550' };
+const WAINSCOT = { flur: '#9c8664', buero: '#8f7f66', patient: '#7d9da0', op: '#7d9da0', kueche: '#8c8373', bad: '#6d8a93', wc: '#6d8a93', wohnen: '#6b5744', schlafen: '#6b5744', bunker: '#565c57' };
+const DOOR_COL = { buero: '#9a663a', lager: '#596064', klinik: '#c6cfd2', wohnblock: '#6b4a30', bunker: '#4d5550' };
 
 const _c = new THREE.Color();
 const shade = (hex, k) => col(hex).clone().multiplyScalar(k);
@@ -3649,7 +3645,7 @@ function charMaterials() {
   HUMAN_MAT = new THREE.MeshLambertMaterial({ vertexColors: true });
   // Spieler: eigene Farben schwach selbstleuchtend, damit man sich im Dunkeln sieht
   SELF_MAT = new THREE.MeshLambertMaterial({ vertexColors: true });
-  SELF_MAT.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += diffuseColor.rgb * 0.3;'); };
+  SELF_MAT.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += diffuseColor.rgb * 0.22;'); };
   EYE_MAT = new THREE.MeshBasicMaterial({ vertexColors: true });
 }
 
@@ -3799,7 +3795,7 @@ function makePlayerModel() {
 }
 
 /* ---------- Zombies: jeder sieht anders aus ---------- */
-const Z_SKIN = ['#8fa37a', '#9aa889', '#7d8f6c', '#a3a58a', '#8c9b84', '#9a9c8a', '#b0a890'];
+const Z_SKIN = ['#cfcac0', '#c4c0b6', '#d6d1c6', '#bdb9ae', '#c9c3b4', '#b9b7ad', '#d0c8bb'];   // blass, grau-weiß (Konzeptbild)
 const Z_SHIRT = ['#6b4b3e', '#3e5468', '#5a5a5a', '#7a3b3b', '#4f6a4a', '#8a7a5a', '#2f3b52', '#9a9a8a', '#5e4a6e', '#a8a091', '#3a3a3a'];
 const Z_PANTS = ['#2e3440', '#3b3a36', '#4a4238', '#283a4a', '#3a3f2f', '#55524a'];
 const Z_HAIR = ['#2a221c', '#4a3a2a', '#777068', '#1a1a1a', '#6a4a2a', '#9a9a90'];
@@ -3808,12 +3804,12 @@ function zombieModel(z) {
   let o;
   if (z.type === 'boss') o = { skin: '#7f8a78', shirt: '#46546a', sleeve: '#46546a', pants: '#2a323e', boots: '#111', scale: 1.42, w: 1.45, eyes: '#ff3a1a', hair: '#3a4048', hairStyle: 'helmet',
     vest: '#c8b43a', pouch: '#3a3a30', belt: '#151515', collar: '#c8c2a0' };
-  else if (z.type === 'brute') o = { skin: '#8a7f8f', shirt: '#4a3a3a', sleeve: '#8a7f8f', pants: '#2a2a2e', boots: '#1a1a1a', scale: 1.28, w: 1.35, eyes: '#ff6a2a', hair: null, belt: '#3a2a1a' };
-  else if (z.type === 'runner') o = { skin: '#b0a58f', shirt: '#7a2a2a', sleeve: '#b0a58f', pants: pk(Z_PANTS), boots: '#2a2622', scale: 0.95, w: 0.85, eyes: '#ffdd44', hair: pk(Z_HAIR), hairStyle: pk(['short', 'long', 'bald']) };
+  else if (z.type === 'brute') o = { skin: '#aaa59c', shirt: '#4a3a3a', sleeve: '#aaa59c', pants: '#2a2a2e', boots: '#1a1a1a', scale: 1.28, w: 1.35, eyes: '#ff6a2a', hair: null, belt: '#3a2a1a' };
+  else if (z.type === 'runner') o = { skin: '#c6c0b2', shirt: '#7a2a2a', sleeve: '#c6c0b2', pants: pk(Z_PANTS), boots: '#2a2622', scale: 0.95, w: 0.85, eyes: '#ffdd44', hair: pk(Z_HAIR), hairStyle: pk(['short', 'long', 'bald']) };
   else {
     const gown = th === 'klinik' && R.chance(0.5), shirt = gown ? '#9fb3bf' : pk(Z_SHIRT), skin = pk(Z_SKIN);
     o = { skin, shirt, sleeve: R.chance(0.5) ? shirt : skin, pants: gown ? skin : pk(Z_PANTS), boots: R.pick(['#1d1f22', '#3a2a1e', '#4a4a4a', skin]), gown,
-      eyes: '#ff4a3a', hair: R.chance(0.75) ? pk(Z_HAIR) : null, hairStyle: pk(['short', 'short', 'long', 'bald']), collar: R.chance(0.3) ? '#d8d4c8' : null, belt: '#2a2420' };
+      eyes: '#ffcf6a', hair: R.chance(0.3) ? pk(Z_HAIR) : null, hairStyle: pk(['short', 'long', 'bald', 'bald']), collar: R.chance(0.3) ? '#d8d4c8' : null, belt: '#2a2420' };
   }
   Object.assign(o, { seed: z.id * 97 + 3, zombie: true, shadow: false, ownMat: true, cuff: o.sleeve === o.skin ? o.skin : null });
   const m = makeHuman(o);

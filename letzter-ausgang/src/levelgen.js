@@ -13,7 +13,7 @@ const B_FREE = 0, B_LOW = 1, B_TALL = 2;       // block: LOW hält Laufen auf, T
 const THEMES = {
   buero: {
     name: 'Bürokomplex', minRoom: 4, maxRoom: 9, corridor: 0.8, corridorW: 3, corridorDepth: 1, stop: 0.3,
-    loops: 0.18, wide: 0.08, lamp: 0.55, lampColor: '#ffe6bf', wall: '#a3a7ad',
+    loops: 0.18, wide: 0.08, lamp: 0.55, lampColor: '#ffe6bf', wall: '#c9bea6',
     kinds: ['buero', 'buero', 'buero', 'besprechung', 'lager', 'kueche', 'wc']
   },
   lager: {

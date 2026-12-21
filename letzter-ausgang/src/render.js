@@ -3,8 +3,8 @@
    ---------------------------------------------------------
    · Low-Poly: alles aus Quadern/Zylindern, zu wenigen Meshes verschmolzen
    · Sicht wie in Project Zomboid: Die Augen der Figur sind eine Lichtquelle mit
-     Schatten (Kegel nach vorne + kleiner Kreis rundherum). Nur was die Figur
-     sehen kann, ist hell; alles andere liegt in dunkelblauem Schatten.
+     Schatten (Kegel nach vorne). Nur was die Figur sehen kann, ist hell; alles
+     andere ist fast dunkel, neutral statt blau (Vorlage: Konzeptbild).
      Lampenlicht (vorberechnet) erscheint nur dort, wo man gerade hinsieht.
    · Nur Wände zwischen Kamera und Figur werden abgesenkt
    ========================================================= */
@@ -389,17 +389,13 @@ function r3Init(canvas) {
   const scene = R3.scene = new THREE.Scene();
   scene.background = new THREE.Color('#000000');
   R3.camera = new THREE.PerspectiveCamera(36, 1, 0.5, 150);
-  R3.hemi = new THREE.HemisphereLight('#4f62a0', '#11141f', 0.42);   // was man nicht sieht: dunkelblauer Schatten
+  R3.hemi = new THREE.HemisphereLight('#7a7468', '#141210', 0.6);   // was man nicht sieht: fast dunkel, neutral (Konzeptbild 1)
   scene.add(R3.hemi);
   // Taschenlampe
   // Sichtkegel + Taschenlampe in einem: breiter Kegel, in der Mitte heller
-  const fl = R3.flash = new THREE.SpotLight('#fff1dc', 26, VIEW_R + 2, VIEW_HALF, 0.6, 1.0);
+  const fl = R3.flash = new THREE.SpotLight('#ffdcae', 26, VIEW_R + 2, VIEW_HALF, 0.7, 1.0);   // warmes Lampenlicht
   fl.castShadow = true; fl.shadow.camera.near = 0.15; fl.shadow.camera.far = 25; fl.shadow.bias = -0.0005; fl.shadow.normalBias = 0.02;
   scene.add(fl, fl.target);
-  // Nahbereich rundherum (man merkt, was direkt hinter einem ist) – ebenfalls mit Schatten
-  const nr = R3.nearLight = new THREE.PointLight('#d6dcff', 5, NEAR_R + 0.8, 1.0);
-  nr.castShadow = true; nr.shadow.mapSize.set(256, 256); nr.shadow.camera.near = 0.1; nr.shadow.camera.far = NEAR_R + 0.8; nr.shadow.bias = -0.002;
-  scene.add(nr);
   // Effekte
   const trMat = () => new THREE.MeshBasicMaterial({ color: '#ffcf70', transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending });
   for (let i = 0; i < 10; i++) { const m = new THREE.Mesh(gBox(1, 1, 1), trMat()); m.visible = false; scene.add(m); R3.tracers.push({ m, t: 0 }); }
@@ -789,9 +785,8 @@ function r3Frame(dt, mode) {
   const fo = p.focus || 0;
   R3.flash.angle = viewHalf();
   R3.flash.distance = viewR() + 2;
-  R3.flash.penumbra = lerp(0.6, 0.45, fo);
+  R3.flash.penumbra = lerp(0.7, 0.5, fo);
   R3.flash.intensity = p.dead ? 6 : lerp(27, 42, fo);
-  R3.nearLight.position.set(p.x, 1.5, p.y);
   R3.flashT -= dt;
   R3.flashSprite.material.opacity = R3.flashT > 0 ? 0.9 : 0;
 

@@ -53,14 +53,15 @@ function postInit() {
     void main() {
       vec3 c = texture2D( tScene, vUv ).rgb;
       c += texture2D( tBloom, vUv ).rgb * uBloom;
-      // Farbstimmung: Schatten kühl-blau, Lichter warm
+      // Farbstimmung: Schatten neutral und entsättigt, Lichter warm (Konzeptbild)
       float l = dot( c, vec3( 0.2126, 0.7152, 0.0722 ) );
-      c = mix( c * vec3( 0.86, 0.95, 1.12 ) + vec3( 0.002, 0.004, 0.01 ), c * vec3( 1.06, 1.0, 0.92 ), smoothstep( 0.05, 0.6, l ) );
+      vec3 sh = mix( vec3( l ), c, 0.6 ) * vec3( 1.0, 0.98, 0.95 );
+      c = mix( sh, c * vec3( 1.1, 1.0, 0.84 ), smoothstep( 0.05, 0.6, l ) );
       c = laAces( c * uExp );
       // Vignette (bei Schaden rötlich)
       vec2 d = vUv - 0.5; d.x *= uRes.x / uRes.y;
       float v = smoothstep( 0.95, 0.35, length( d ) );
-      c *= mix( 0.45, 1.0, v );
+      c *= mix( 0.35, 1.0, v );
       c = mix( c, vec3( 0.5, 0.0, 0.0 ), ( 1.0 - v ) * uHurt * 0.6 );
       c = laSRGB( c );
       // Filmkorn

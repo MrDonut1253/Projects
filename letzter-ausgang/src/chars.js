@@ -22,7 +22,7 @@ function charMaterials() {
   HUMAN_MAT = new THREE.MeshLambertMaterial({ vertexColors: true });
   // Spieler: eigene Farben schwach selbstleuchtend, damit man sich im Dunkeln sieht
   SELF_MAT = new THREE.MeshLambertMaterial({ vertexColors: true });
-  SELF_MAT.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += diffuseColor.rgb * 0.3;'); };
+  SELF_MAT.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += diffuseColor.rgb * 0.22;'); };
   EYE_MAT = new THREE.MeshBasicMaterial({ vertexColors: true });
 }
 
@@ -172,7 +172,7 @@ function makePlayerModel() {
 }
 
 /* ---------- Zombies: jeder sieht anders aus ---------- */
-const Z_SKIN = ['#8fa37a', '#9aa889', '#7d8f6c', '#a3a58a', '#8c9b84', '#9a9c8a', '#b0a890'];
+const Z_SKIN = ['#cfcac0', '#c4c0b6', '#d6d1c6', '#bdb9ae', '#c9c3b4', '#b9b7ad', '#d0c8bb'];   // blass, grau-weiß (Konzeptbild)
 const Z_SHIRT = ['#6b4b3e', '#3e5468', '#5a5a5a', '#7a3b3b', '#4f6a4a', '#8a7a5a', '#2f3b52', '#9a9a8a', '#5e4a6e', '#a8a091', '#3a3a3a'];
 const Z_PANTS = ['#2e3440', '#3b3a36', '#4a4238', '#283a4a', '#3a3f2f', '#55524a'];
 const Z_HAIR = ['#2a221c', '#4a3a2a', '#777068', '#1a1a1a', '#6a4a2a', '#9a9a90'];
@@ -181,12 +181,12 @@ function zombieModel(z) {
   let o;
   if (z.type === 'boss') o = { skin: '#7f8a78', shirt: '#46546a', sleeve: '#46546a', pants: '#2a323e', boots: '#111', scale: 1.42, w: 1.45, eyes: '#ff3a1a', hair: '#3a4048', hairStyle: 'helmet',
     vest: '#c8b43a', pouch: '#3a3a30', belt: '#151515', collar: '#c8c2a0' };
-  else if (z.type === 'brute') o = { skin: '#8a7f8f', shirt: '#4a3a3a', sleeve: '#8a7f8f', pants: '#2a2a2e', boots: '#1a1a1a', scale: 1.28, w: 1.35, eyes: '#ff6a2a', hair: null, belt: '#3a2a1a' };
-  else if (z.type === 'runner') o = { skin: '#b0a58f', shirt: '#7a2a2a', sleeve: '#b0a58f', pants: pk(Z_PANTS), boots: '#2a2622', scale: 0.95, w: 0.85, eyes: '#ffdd44', hair: pk(Z_HAIR), hairStyle: pk(['short', 'long', 'bald']) };
+  else if (z.type === 'brute') o = { skin: '#aaa59c', shirt: '#4a3a3a', sleeve: '#aaa59c', pants: '#2a2a2e', boots: '#1a1a1a', scale: 1.28, w: 1.35, eyes: '#ff6a2a', hair: null, belt: '#3a2a1a' };
+  else if (z.type === 'runner') o = { skin: '#c6c0b2', shirt: '#7a2a2a', sleeve: '#c6c0b2', pants: pk(Z_PANTS), boots: '#2a2622', scale: 0.95, w: 0.85, eyes: '#ffdd44', hair: pk(Z_HAIR), hairStyle: pk(['short', 'long', 'bald']) };
   else {
     const gown = th === 'klinik' && R.chance(0.5), shirt = gown ? '#9fb3bf' : pk(Z_SHIRT), skin = pk(Z_SKIN);
     o = { skin, shirt, sleeve: R.chance(0.5) ? shirt : skin, pants: gown ? skin : pk(Z_PANTS), boots: R.pick(['#1d1f22', '#3a2a1e', '#4a4a4a', skin]), gown,
-      eyes: '#ff4a3a', hair: R.chance(0.75) ? pk(Z_HAIR) : null, hairStyle: pk(['short', 'short', 'long', 'bald']), collar: R.chance(0.3) ? '#d8d4c8' : null, belt: '#2a2420' };
+      eyes: '#ffcf6a', hair: R.chance(0.3) ? pk(Z_HAIR) : null, hairStyle: pk(['short', 'long', 'bald', 'bald']), collar: R.chance(0.3) ? '#d8d4c8' : null, belt: '#2a2420' };
   }
   Object.assign(o, { seed: z.id * 97 + 3, zombie: true, shadow: false, ownMat: true, cuff: o.sleeve === o.skin ? o.skin : null });
   const m = makeHuman(o);
