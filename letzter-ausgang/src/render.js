@@ -388,7 +388,7 @@ function r3Init(canvas) {
   postInit();
   const scene = R3.scene = new THREE.Scene();
   scene.background = new THREE.Color('#000000');
-  R3.camera = new THREE.PerspectiveCamera(36, 1, 0.5, 150);
+  R3.camera = new THREE.PerspectiveCamera(36, 1, 3, 90);   // Nahebene nicht zu klein: sonst flimmern dicht übereinander liegende Flächen
   R3.hemi = new THREE.HemisphereLight('#7a7468', '#141210', 1.0);   // was man nicht sieht: dunkel, aber Wände und Möbel zu erahnen (Konzeptbild 1)
   scene.add(R3.hemi);
   // Taschenlampe
@@ -693,7 +693,7 @@ function updateDoors(dt, t) {
 function addDecal(x, y, s) {
   const i = R3.decalN % 260; R3.decalN++;
   const m4 = new THREE.Matrix4().makeRotationY(Math.random() * TAU);
-  m4.scale(new THREE.Vector3(s * rnd(0.7, 1.3), 1, s * rnd(0.6, 1))).setPosition(x, 0.012 + (i % 20) * 0.0004, y);
+  m4.scale(new THREE.Vector3(s * rnd(0.7, 1.3), 1, s * rnd(0.6, 1))).setPosition(x, 0.032 + (i % 20) * 0.0015, y);   // über allen Bodenlagen, je Fleck eigene Höhe
   R3.decals.setMatrixAt(i, m4);
   R3.decals.count = Math.min(260, R3.decalN);
   R3.decals.instanceMatrix.needsUpdate = true;

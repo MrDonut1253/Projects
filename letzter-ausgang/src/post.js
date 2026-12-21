@@ -65,7 +65,7 @@ function postInit() {
       c = mix( c, vec3( 0.5, 0.0, 0.0 ), ( 1.0 - v ) * uHurt * 0.6 );
       c = laSRGB( c );
       // Filmkorn
-      c += ( hash( vUv * uRes + fract( uTime ) * 91.7 ) - 0.5 ) * 0.035;
+      c += ( hash( vUv * uRes + fract( floor( uTime * 12.0 ) / 12.0 ) * 91.7 ) - 0.5 ) * 0.015;
       gl_FragColor = vec4( c, 1.0 ); }`,
     { tScene: { value: null }, tBloom: { value: null }, uBloom: { value: 0.65 }, uExp: { value: 1.1 }, uTime: { value: 0 }, uHurt: { value: 0 }, uRes: { value: new THREE.Vector2(1, 1) } });
   POST.ok = true;

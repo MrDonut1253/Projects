@@ -49,27 +49,27 @@ function buildFloor(L, fg, PR, roomAt) {
         if (along) fg.flat(cx, 0, cz + o, 1, 0.235, c); else fg.flat(cx + o, 0, cz, 0.235, 1, c);
         // Stoßfugen versetzt
         const sj = ((x * 7 + y * 3 + k * 5) % 3) === 0;
-        if (sj) { if (along) fg.flat(cx + 0.2, 0.001, cz + o, 0.015, 0.235, shade('#1e1812', 1)); else fg.flat(cx + o, 0.001, cz + 0.2, 0.235, 0.015, shade('#1e1812', 1)); }
+        if (sj) { if (along) fg.flat(cx + 0.2, 0.006, cz + o, 0.015, 0.235, shade('#1e1812', 1)); else fg.flat(cx + o, 0.006, cz + 0.2, 0.235, 0.015, shade('#1e1812', 1)); }
       }
-      if (along) fg.flat(cx, 0.0005, cz, 1, 1, shade('#1e1812', 1)); else fg.flat(cx, 0.0005, cz, 1, 1, shade('#1e1812', 1));   // Fugen darunter
+      fg.flat(cx, -0.01, cz, 1, 1, shade('#1e1812', 1));   // Fugen darunter (muss unter den Dielen liegen, sonst ist der Boden schwarz)
     } else if (style === 'tiles') {
-      fg.flat(cx, 0, cz, 1, 1, shade('#2e3236', 1));                // Fugenmasse
+      fg.flat(cx, -0.01, cz, 1, 1, shade('#2e3236', 1));            // Fugenmasse (darunter)
       for (let a = 0; a < 2; a++) for (let b = 0; b < 2; b++) {
         const chk = (x * 2 + a + y * 2 + b) % 2, c = base.clone().multiplyScalar((chk ? 1.1 : 0.86) * (0.96 + PR.next() * 0.08));
-        fg.flat(x + 0.25 + a * 0.5, 0.001, y + 0.25 + b * 0.5, 0.47, 0.47, c);
+        fg.flat(x + 0.25 + a * 0.5, 0, y + 0.25 + b * 0.5, 0.47, 0.47, c);
       }
     } else if (style === 'carpet') {
       for (let a = 0; a < 2; a++) for (let b = 0; b < 2; b++) fg.flat(x + 0.25 + a * 0.5, 0, y + 0.25 + b * 0.5, 0.5, 0.5, base.clone().multiplyScalar(0.95 + PR.next() * 0.09));
-      if (PR.chance(0.04)) fg.flat(cx + PR.float(-0.2, 0.2), 0.001, cz + PR.float(-0.2, 0.2), PR.float(0.3, 0.6), PR.float(0.2, 0.5), shade('#2a2622', 1), PR.float(0, 3));
+      if (PR.chance(0.04)) fg.flat(cx + PR.float(-0.2, 0.2), 0.006, cz + PR.float(-0.2, 0.2), PR.float(0.3, 0.6), PR.float(0.2, 0.5), shade('#2a2622', 1), PR.float(0, 3));
     } else if (style === 'concrete') {
       for (let a = 0; a < 2; a++) for (let b = 0; b < 2; b++) fg.flat(x + 0.25 + a * 0.5, 0, y + 0.25 + b * 0.5, 0.5, 0.5, base.clone().multiplyScalar(0.88 + PR.next() * 0.16));
-      if (x % 4 === 0) fg.flat(x + 0.01, 0.001, cz, 0.02, 1, shade('#26282a', 1));        // Dehnungsfugen
-      if (y % 4 === 0) fg.flat(cx, 0.001, y + 0.01, 1, 0.02, shade('#26282a', 1));
-      if (PR.chance(0.05)) { const r = PR.float(0, 3); fg.flat(cx, 0.0015, cz, 0.9, 0.018, shade('#1f2022', 1), r); fg.flat(cx + 0.25, 0.0015, cz + 0.1, 0.4, 0.015, shade('#1f2022', 1), r + 0.6); }   // Riss
-      if (PR.chance(0.04)) fg.flat(cx, 0.001, cz, PR.float(0.4, 0.8), PR.float(0.3, 0.6), shade('#1c1a17', 1), PR.float(0, 3));                                                // Ölfleck
+      if (x % 4 === 0) fg.flat(x + 0.01, 0.006, cz, 0.02, 1, shade('#26282a', 1));        // Dehnungsfugen
+      if (y % 4 === 0) fg.flat(cx, 0.006, y + 0.01, 1, 0.02, shade('#26282a', 1));
+      if (PR.chance(0.05)) { const r = PR.float(0, 3); fg.flat(cx, 0.01, cz, 0.9, 0.018, shade('#1f2022', 1), r); fg.flat(cx + 0.25, 0.01, cz + 0.1, 0.4, 0.015, shade('#1f2022', 1), r + 0.6); }   // Riss
+      if (PR.chance(0.04)) fg.flat(cx, 0.006, cz, PR.float(0.4, 0.8), PR.float(0.3, 0.6), shade('#1c1a17', 1), PR.float(0, 3));                                                // Ölfleck
     } else {
       fg.flat(cx, 0, cz, 1, 1, base.clone().multiplyScalar(0.96 + PR.next() * 0.06));
-      if (PR.chance(0.08)) fg.flat(cx + PR.float(-0.3, 0.3), 0.001, cz + PR.float(-0.3, 0.3), PR.float(0.2, 0.5), 0.03, shade('#2a2c30', 1), PR.float(0, 3));   // Schrammen
+      if (PR.chance(0.08)) fg.flat(cx + PR.float(-0.3, 0.3), 0.006, cz + PR.float(-0.3, 0.3), PR.float(0.2, 0.5), 0.03, shade('#2a2c30', 1), PR.float(0, 3));   // Schrammen
     }
   }
   // Deko auf dem Boden
@@ -77,11 +77,11 @@ function buildFloor(L, fg, PR, roomAt) {
     fg.tag = roomAt(d.x, d.y);
     const s = d.s;
     if (d.type === 'blood') {
-      fg.flat(d.x, 0.006, d.y, 0.6 * s, 0.42 * s, '#3f0606', d.rot); fg.flat(d.x + 0.2 * s, 0.007, d.y + 0.1, 0.3 * s, 0.25 * s, '#560909', d.rot + 0.7);
-      for (let k = 0; k < 4; k++) fg.flat(d.x + PR.float(-0.5, 0.5) * s, 0.007, d.y + PR.float(-0.5, 0.5) * s, 0.07, 0.07, '#4a0707', PR.float(0, 3));   // Spritzer
-      if (PR.chance(0.4)) for (let k = 1; k < 5; k++) fg.flat(d.x + Math.cos(d.rot) * k * 0.35, 0.006, d.y + Math.sin(d.rot) * k * 0.35, 0.16, 0.1, '#3a0606', d.rot);   // Schleifspur
-    } else if (d.type === 'stain') fg.flat(d.x, 0.005, d.y, 0.9 * s, 0.7 * s, '#2a251e', d.rot);
-    else if (d.type === 'paper') { for (let k = 0; k < 3; k++) fg.flat(d.x + PR.float(-0.3, 0.3), 0.008 + k * 0.001, d.y + PR.float(-0.3, 0.3), 0.21, 0.29, PR.pick(['#d9d6cc', '#cfccc2', '#e6e2d6']), PR.float(0, 3)); }
+      fg.flat(d.x, 0.016, d.y, 0.6 * s, 0.42 * s, '#3f0606', d.rot); fg.flat(d.x + 0.2 * s, 0.021, d.y + 0.1, 0.3 * s, 0.25 * s, '#560909', d.rot + 0.7);
+      for (let k = 0; k < 4; k++) fg.flat(d.x + PR.float(-0.5, 0.5) * s, 0.026, d.y + PR.float(-0.5, 0.5) * s, 0.07, 0.07, '#4a0707', PR.float(0, 3));   // Spritzer
+      if (PR.chance(0.4)) for (let k = 1; k < 5; k++) fg.flat(d.x + Math.cos(d.rot) * k * 0.35, 0.016, d.y + Math.sin(d.rot) * k * 0.35, 0.16, 0.1, '#3a0606', d.rot);   // Schleifspur
+    } else if (d.type === 'stain') fg.flat(d.x, 0.014, d.y, 0.9 * s, 0.7 * s, '#2a251e', d.rot);
+    else if (d.type === 'paper') { for (let k = 0; k < 3; k++) fg.flat(d.x + PR.float(-0.3, 0.3), 0.018 + k * 0.005, d.y + PR.float(-0.3, 0.3), 0.21, 0.29, PR.pick(['#d9d6cc', '#cfccc2', '#e6e2d6']), PR.float(0, 3)); }
     else {
       const r = PR.next();
       if (r < 0.3) fg.cyl(d.x, 0.06, d.y, 0.035, 0.12, PR.pick(['#a33', '#3a6ea5', '#c9a23a', '#bbb']), 6);                          // Dose

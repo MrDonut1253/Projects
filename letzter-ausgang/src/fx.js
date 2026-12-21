@@ -3,7 +3,7 @@
    Mündungsfeuer
    ========================================================= */
 const FX = { casings: [], casIM: null, dust: null, dustP: [], flash: null };
-const MAX_CAS = 140, N_DUST = 110;
+const MAX_CAS = 140, N_DUST = 60;
 
 // Blutspritzer-Textur: unregelmäßige Kleckse mit Ausläufern (prozedural)
 function splatTex() {
@@ -119,6 +119,7 @@ function fxFrame(dt, t) {
       b = clamp(1 - ang / half, 0, 1) * clamp(1 - dist / R, 0, 1) * (0.6 + 0.4 * Math.sin(t * 2 + d.ph));
       if (b > 0.02 && (i + Math.floor(t * 10)) % 8 === 0 && !los(p.x, p.y, d.x, d.z)) d.init = false;   // hinter Wand: neu setzen
     }
+    b *= 0.45;                               // dezent: helle Pünktchen flimmern auf kleinen Bildschirmen
     cl[i * 3] = b * 0.9; cl[i * 3 + 1] = b * 0.85; cl[i * 3 + 2] = b * 0.75;
   }
   FX.dust.geometry.attributes.position.needsUpdate = true;
