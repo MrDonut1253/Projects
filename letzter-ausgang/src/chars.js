@@ -366,13 +366,44 @@ function animPlayer(pm, p, dt, t) {
 function zReach(sh, el, sgn, zr, sway) { sh.rotation.set(-1.25 + sgn * sway, 0, zr); el.rotation.x = -0.3 - Math.abs(sway); }
 function zDangle(m, sh, el, zr, ph, runner, a) { sh.rotation.set(Math.sin(m.phase + ph) * (runner ? 0.9 : 0.3) * Math.max(0.3, a), 0, zr * 1.5); el.rotation.x = runner ? -0.9 : -0.15; }
 
+// Ragdoll im Bild: Körper kippt um die Achse quer zur Fallrichtung (Winkel aus sim.js),
+// Gliedmaßen hängen an einer gedämpften Feder und schlackern beim Kippen und Aufschlag nach.
+const _ragAxis = new THREE.Vector3();
+function animRagdoll(m, z, dt) {
+  if (!m.rag) {
+    // Fallrichtung in Figur-Koordinaten (vorne = +z, rechts = +x)
+    const s = Math.sin(z.ang), c = Math.cos(z.ang);
+    const lx = z.fallX * s - z.fallY * c, lz = z.fallX * c + z.fallY * s;
+    m.rag = { ax: lz, az: -lx, fwd: lz, side: lx, s: 0, v: 0, w: z.fallW };
+  }
+  const r = m.rag, h = Math.min(dt, 1 / 30);
+  // Feder: zieht zur Ruhe, wird von der Änderung der Kippgeschwindigkeit angestoßen
+  const acc = (z.fallW - r.w) / Math.max(h, 1e-4); r.w = z.fallW;
+  r.v += (-90 * r.s - 7 * r.v - acc * 0.12) * h; r.s += r.v * h;
+  r.s = clamp(r.s, -1.2, 1.2);
+  m.body.quaternion.setFromAxisAngle(_ragAxis.set(r.ax, 0, r.az).normalize(), z.fall);
+  const e = z.fall / (Math.PI / 2), off = m.off, k = r.s;
+  m.body.position.y = e * 0.13;
+  // Grundhaltung liegend, dazu das Schlackern (Arme und Kopf am stärksten)
+  m.shL.rotation.set(-0.3 * e * r.fwd - k * r.fwd, 0, -1.1 * e - 0.2 * Math.sin(off) + k * r.side);
+  m.shR.rotation.set(-0.2 * e * r.fwd - k * r.fwd, 0, 1.0 * e + 0.2 * Math.cos(off) + k * r.side);
+  m.elL.rotation.x = -0.5 * e - Math.abs(k) * 0.6; m.elR.rotation.x = -0.3 * e - Math.abs(k) * 0.5;
+  m.thL.rotation.x = 0.2 * e + k * 0.4 * r.fwd; m.thR.rotation.x = -0.15 * e + k * 0.3 * r.fwd;
+  m.knR.rotation.x = 0.5 * e + Math.abs(k) * 0.4;
+  m.neck.rotation.x = -k * 0.8 * r.fwd; m.neck.rotation.z = k * 0.6 * r.side;
+  m.head.rotation.y = 0.6 * e * Math.sin(off * 3);
+  if (z.rest && Math.abs(r.s) < 0.01 && Math.abs(r.v) < 0.05) {
+    m.settled = true; m.root.updateMatrixWorld(true); m.root.traverse(o => { o.matrixAutoUpdate = false; });
+  }
+}
+
 function animZombie(m, z, dt, t) {
   // Leiche, die fertig umgefallen ist: Pose bleibt, nichts mehr rechnen
   if (z.dead && m.settled) return;
   if (z.dead && !m.deadInit) { m.deadInit = true; m.mat.emissive.setRGB(0, 0, 0); if (m.eyes) m.eyes.visible = false; }   // tot: kein Leuchten
-  if (z.dead && z.deadT > 0.8) m.settleNext = true;
   resetLimbs(m);
   const off = m.off;
+  if (z.dead && z.fall !== undefined) { animRagdoll(m, z, dt); return; }
   // Liegen, Umfallen, Aufstehen, tot
   if (z.dead || z.state === 'lying' || z.state === 'rise' || z.state === 'down') {
     let f = 1;

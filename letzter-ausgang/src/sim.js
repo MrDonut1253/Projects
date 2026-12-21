@@ -381,6 +381,14 @@ function rayHitAll(x, y, dx, dy, maxD) {
   hits.sort((a, b) => a.d - b.d);
   return { wd, hits };
 }
+// Streuung: Abweichung nach Gauß (σ = halber Radius), mit harter Grenze am Rand r
+function scatter(r) {
+  if (r <= 0) return 0;
+  for (;;) {
+    const g = Math.sqrt(-2 * Math.log(1 - Math.random())) * Math.cos(2 * Math.PI * Math.random()) * r / 2;
+    if (Math.abs(g) <= r) return g;
+  }
+}
 function shoot() {
   const p = G.p, W = curW(), slot = curSlot();
   slot.mag--; p.fireCd = W.cd; p.shotT = 0;
@@ -393,9 +401,13 @@ function shoot() {
   // die Leuchtspur beginnt sichtbar an der Mündung.
   const start = { x: p.x, y: p.y }, mLen = W.len;
   G.stats.shots++;
+  // Rückstoß: kurzer Schub nach hinten, klingt über die Laufglättung von selbst ab
+  p.vx -= Math.cos(p.ang) * W.push; p.vy -= Math.sin(p.ang) * W.push;
+  // erst die Schussrichtung streuen, dann jede Schrotkugel in ihrer Garbe darum
+  const base = p.ang + scatter(spread);
   let anyHit = false;
   for (let k = 0; k < W.pellets; k++) {
-    const a = p.ang + (Math.random() + Math.random() - 1) * spread;
+    const a = base + scatter(W.pelletSpread);
     const dx = Math.cos(a), dy = Math.sin(a);
     const { wd, hits } = rayHitAll(start.x, start.y, dx, dy, W.range);
     const n = Math.min(hits.length, 1 + W.pierce);
@@ -429,10 +441,38 @@ function damageZombie(z, dmg, dx, dy, head, knock = 0.12) {
     z.dead = true; z.deadT = 0; z.everSeen = true;
     // fällt in Schussrichtung: von hinten getroffen nach vorne, sonst nach hinten
     z.lie = (Math.cos(z.ang) * dx + Math.sin(z.ang) * dy) > 0 ? 1 : -1;
+    startRagdoll(z, dx, dy, knock);
     G.stats.kills++;
     G.ev.push({ t: 'kill', x: z.x, y: z.y, z, dx, dy });
     zombieDied(z);
   } else alertZombie(z, 12);
+}
+/* ---------- Ragdoll (sehr einfach) ----------
+   Die Leiche kippt als starrer Stab um die Füße in Schussrichtung (umgekehrtes Pendel),
+   federt beim Aufschlag kurz zurück und rutscht mit dem Stoß ein Stück über den Boden.
+   Steht eine Wand im Weg, lehnt sie sich an. Arme und Beine schlackern nur im Bild (chars.js).
+   z.fall: Kippwinkel (0 stehend … π/2 liegend), z.fallW: Winkelgeschwindigkeit, z.fallX/Y: Richtung. */
+const RAG = { len: 1.7, grav: 14, bounce: 0.3, fricAir: 2, fricGround: 9 };
+function startRagdoll(z, dx, dy, knock) {
+  const imp = z.def.heavy ? 0.45 : 1;
+  z.fallX = dx; z.fallY = dy; z.fall = 0.06; z.fallW = (1.2 + knock * 7) * imp;
+  z.rvx = dx * (0.4 + knock * 4) * imp; z.rvy = dy * (0.4 + knock * 4) * imp;
+  const wd = rayDist(z.x, z.y, dx, dy, RAG.len);
+  z.fallMax = wd < RAG.len ? Math.max(0.35, Math.asin(Math.min(1, wd / RAG.len))) : Math.PI / 2;
+  z.rest = false;
+}
+function stepRagdoll(z, dt) {
+  if (z.rest || z.fall === undefined) return;
+  z.fallW += RAG.grav * Math.sin(z.fall) * dt;
+  z.fall += z.fallW * dt;
+  if (z.fall >= z.fallMax) {
+    z.fall = z.fallMax;
+    if (z.fallW > 0.8) { z.fallW *= -RAG.bounce; G.ev.push({ t: 'thud', x: z.x, y: z.y }); } else z.fallW = 0;
+  }
+  const down = z.fall >= z.fallMax - 0.01, f = Math.exp(-(down ? RAG.fricGround : RAG.fricAir) * dt);
+  z.rvx *= f; z.rvy *= f;
+  if (Math.hypot(z.rvx, z.rvy) > 0.02) moveEnt(z, z.rvx, z.rvy, dt, z.r);
+  if (down && z.fallW === 0 && Math.hypot(z.rvx, z.rvy) <= 0.02) z.rest = true;
 }
 function startReload() {
   const p = G.p, W = curW(), slot = curSlot();
@@ -627,14 +667,17 @@ function updatePlayer(dt, inp) {
   if (p.reloadT > 0) {
     p.reloadT -= dt;
     if (p.reloadT <= 0) {
-      const take = Math.min(W.mag - slot.mag, p.ammo[W.ammo]);
+      const take = Math.min(W.reloadOne ? 1 : W.mag - slot.mag, p.ammo[W.ammo]);
       slot.mag += take; p.ammo[W.ammo] -= take; p.reloadT = 0;
       G.ev.push({ t: 'reloadDone', w: W.id });
+      if (W.reloadOne && slot.mag < W.mag && p.ammo[W.ammo] > 0) p.reloadT = W.reload;   // nächste Patrone
     }
   }
   if (inp.reload) startReload();
   // Schießen (erst wenn die Figur in Zielrichtung schaut, spätestens kurz bevor der Puffer abläuft).
   // Ein Abzug feuert W.burst Schüsse (Feuerstoß).
+  // Patrone für Patrone: ein Schuss bricht das Nachladen ab, wenn schon etwas drin ist
+  if (W.reloadOne && p.reloadT > 0 && slot.mag > 0 && (p.fireBuf > 0 || (inp.autoFire && inp.aim))) p.reloadT = 0;
   const ready = p.fireCd <= 0 && p.reloadT <= 0 && p.switchT <= 0 && p.shoveT <= 0 && p.knifeT <= 0 && !(p.kickT > 0);
   // Automatik: trifft der Laser einen sichtbaren Zombie, wird nach kurzer Reaktionszeit geschossen
   let autoHit = false;
@@ -667,7 +710,7 @@ function updatePlayer(dt, inp) {
 function updateZombies(dt) {
   const p = G.p, lvlMul = 1 + Math.min(0.25, 0.025 * (G.levelNo - 1));
   for (const z of G.zs) {
-    if (z.dead) { z.deadT += dt; continue; }
+    if (z.dead) { z.deadT += dt; stepRagdoll(z, dt); continue; }
     z.hitT -= dt; z.stagger -= dt; z.spd = 0;
     const dx = p.x - z.x, dy = p.y - z.y, d = Math.hypot(dx, dy);
     // Wahrnehmung (gestaffelt, nicht jedes Bild)

@@ -132,6 +132,7 @@ function handleEvent(e) {
     case 'doorClose': sfx('doorClose'); break;
     case 'kick': sfx('kick'); break;
     case 'thump': sfx('thump', near(e.x, e.y, 18)); break;
+    case 'thud': sfx('thump', near(e.x, e.y, 14) * 0.35); break;
     case 'doorBreak': sfx('doorBreak', Math.max(0.3, near(e.x, e.y, 20))); break;
     case 'unlock': sfx('unlock'); break;
     case 'needKey': sfx('locked'); uiBanner(`🔒 Verschlossen – du brauchst den <b>${KEY_NAMES[e.color]} Schlüssel</b>`, '', 2.2); break;
