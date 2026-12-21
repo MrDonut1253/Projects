@@ -199,7 +199,7 @@
   <div id="touchHint"><span>◀ links ziehen: laufen</span><span id="hintR">rechts ziehen: zielen · loslassen: Schuss ▶</span></div>
 </div>
 <div id="banner"></div>
-<div id="version">Version 38 · 21.12.2026 10:06</div>
+<div id="version">Version 39 · 21.12.2026 10:20</div>
 
 <div class="overlay" id="menuBox">
   <div class="logo">LETZTER AUSGANG<small>ENTKOMME, SOLANGE DU KANNST</small></div>
@@ -261,7 +261,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
 
 </script>
 <script>
-const GAME_VERSION = 38;
+const GAME_VERSION = 39;
 'use strict';
 /* ===== rng.js ===== */
 /* =========================================================
@@ -3097,8 +3097,10 @@ function r3Frame(dt, mode) {
 
   // Taschenlampe & Lichter
   const ca = Math.cos(p.ang), sa = Math.sin(p.ang);
-  R3.flash.position.set(p.x + ca * 0.3, 1.55, p.y + sa * 0.3);
-  R3.flash.target.position.set(p.x + ca * 8, 0.0, p.y + sa * 8);
+  // Lampe etwas hinter der Figur (sie wirft keinen Schatten) und steil auf den Boden gerichtet:
+  // so beginnt der Lichtfleck direkt vor den Füßen und liegt auf dem Boden, nicht nur an der Wand
+  R3.flash.position.set(p.x - ca * 0.25, 1.45, p.y - sa * 0.25);
+  R3.flash.target.position.set(p.x + ca * 3.5, 0.0, p.y + sa * 3.5);
   const fo = p.focus || 0;
   R3.flash.angle = viewHalf();
   R3.flash.distance = viewR() + 2;
@@ -3377,7 +3379,7 @@ function buildFloor(L, fg, PR, roomAt) {
     const i = y * W + x;
     if (grid[i] === C_WALL) continue;
     const rid = roomAt(x + 0.5, y + 0.5), rm = rid >= 0 ? L.rooms[rid] : null, kind = rm ? rm.kind : 'flur';
-    const base = col(ROOM_KINDS[kind].floor), style = FLOOR_STYLE[kind] || 'lino', door = room[i] === -2 || grid[i] === C_EXIT;
+    const base = col(ROOM_KINDS[kind].floor).clone().multiplyScalar(1.35), style = FLOOR_STYLE[kind] || 'lino', door = room[i] === -2 || grid[i] === C_EXIT;
     fg.tag = rid;
     const cx = x + 0.5, cz = y + 0.5;
     if (door) { fg.flat(cx, 0, cz, 1, 1, shade('#3a3530', 1)); continue; }

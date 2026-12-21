@@ -781,8 +781,10 @@ function r3Frame(dt, mode) {
 
   // Taschenlampe & Lichter
   const ca = Math.cos(p.ang), sa = Math.sin(p.ang);
-  R3.flash.position.set(p.x + ca * 0.3, 1.55, p.y + sa * 0.3);
-  R3.flash.target.position.set(p.x + ca * 8, 0.0, p.y + sa * 8);
+  // Lampe etwas hinter der Figur (sie wirft keinen Schatten) und steil auf den Boden gerichtet:
+  // so beginnt der Lichtfleck direkt vor den Füßen und liegt auf dem Boden, nicht nur an der Wand
+  R3.flash.position.set(p.x - ca * 0.25, 1.45, p.y - sa * 0.25);
+  R3.flash.target.position.set(p.x + ca * 3.5, 0.0, p.y + sa * 3.5);
   const fo = p.focus || 0;
   R3.flash.angle = viewHalf();
   R3.flash.distance = viewR() + 2;

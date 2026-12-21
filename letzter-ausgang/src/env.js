@@ -37,7 +37,7 @@ function buildFloor(L, fg, PR, roomAt) {
     const i = y * W + x;
     if (grid[i] === C_WALL) continue;
     const rid = roomAt(x + 0.5, y + 0.5), rm = rid >= 0 ? L.rooms[rid] : null, kind = rm ? rm.kind : 'flur';
-    const base = col(ROOM_KINDS[kind].floor), style = FLOOR_STYLE[kind] || 'lino', door = room[i] === -2 || grid[i] === C_EXIT;
+    const base = col(ROOM_KINDS[kind].floor).clone().multiplyScalar(1.35), style = FLOOR_STYLE[kind] || 'lino', door = room[i] === -2 || grid[i] === C_EXIT;
     fg.tag = rid;
     const cx = x + 0.5, cz = y + 0.5;
     if (door) { fg.flat(cx, 0, cz, 1, 1, shade('#3a3530', 1)); continue; }
